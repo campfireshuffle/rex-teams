@@ -1,11 +1,11 @@
 ---
 name: rex-teams
-description: Work with other agents inside Rex. Start Claude, Codex, Pi or other agent CLIs as subagents in background tabs, message them mid-task, and get woken when they report. Message teammates, the long-running agents the user keeps in labeled Rex tabs or panes. Use when the user asks you to delegate, run tasks in parallel, get a second opinion, talk to a teammate, or set a one-time or recurring alarm.
+description: Work with other agents inside Rex. Start Claude, Codex, Pi or other agent CLIs as subagents in background tabs or panes, message them mid-task, and get woken when they report. Message teammates, the long-running agents the user keeps in labeled Rex tabs or panes. Use when the user asks you to delegate, run tasks in parallel, get a second opinion, talk to a teammate, or set a one-time or recurring alarm.
 ---
 
 # Rex teams
 
-- **Subagents** are agents you start for a task, in `↳` tabs next to yours. They report back, and you close them.
+- **Subagents** are agents you start for a task, in `↳` tabs or panes next to yours. They report back, and you close them.
 - **Teammates** are agents the user set up, in the other labeled tabs and panes of your session. They stay open.
 
 Run the scripts with `rex do <skill>/scripts/<name>.lua key=value …`. Each prints `<what happened>: <id or name>`, often with `; <next step>`. `send.lua` hands a one-line message to the postman and returns. The postman, one per Rex host, types it into the other agent's terminal at once, even mid-turn, so nobody polls. Every message starts with a header that names the sender and gives the command to reply.
@@ -27,6 +27,8 @@ Don't rename the Rex session or your tab, even when Rex asks you to name your se
 
    Spawn opens a background tab labeled `↳ <name>` next to yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
 
+   When the user asks for a pane or split, add `split=right` (or `left`, `above`, `below`). The subagent then opens in a pane on that side of yours, labeled the same way.
+
    Run spawns one after another, not in the background. The agents still work in parallel, and their tabs stay in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you. For a long task, set a check-in alarm on yourself first.
 
@@ -45,7 +47,7 @@ Start independent subagents together. Handle each report as it arrives, and end 
 
 ### When a report arrives
 
-A report is a message from the subagent: its name, `completed`, `failed` or `blocked`, and a summary. A long report comes as an attached file. The message ends with the command that closes the subagent's tab.
+A report is a message from the subagent: its name, `completed`, `failed` or `blocked`, and a summary. A long report comes as an attached file. The message ends with the command that closes the subagent's tab or pane.
 
 - `completed`: check the claims that matter, then run the close command, unless you expect a follow-up soon.
 - `blocked`: answer with the reply command in the header, or ask the user.
@@ -61,7 +63,7 @@ If you closed it, find its saved conversation, which starts with its kickoff: `Y
 
 ## Teammates
 
-Teammates are the labeled tabs and panes in your session that aren't `↳` tabs.
+Teammates are the labeled tabs and panes in your session that aren't `↳` tabs or panes.
 
 ```sh
 rex do <skill>/scripts/team.lua

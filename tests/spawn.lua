@@ -28,6 +28,7 @@ local function spawn(args, opts)
     if method == "session.view" then return { windows = opts.windows or {} } end
     if method == "block.method" then return { status = "ok", path = "/checkout" } end
     if method == "session.new_window" then return { window_id = "window:new", block_ids = { "block:new" } } end
+    if method == "session.new_split" then return { block_ids = { "block:new" } } end
     if method == "session.move_window" then return {} end
     error("unexpected call: " .. method)
   end
@@ -193,8 +194,20 @@ trial("a subagent's subagent is indented one level more", function()
 end)
 trial("an unknown key, such as session=, is refused before anything is launched", function()
   local ok, err, _, by = spawn(with({ session = "session:parent", depth = 1 }))
-  assert(not ok and tostring(err) == 'unknown argument session=. usage: rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N]', tostring(err))
+  assert(not ok and tostring(err) == 'unknown argument session=. usage: rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]', tostring(err))
   assert(not next(by), "a refused spawn called Rex")
+end)
+trial("an unknown split side prevents launch", function()
+  local ok, err, _, by = spawn(with({ split = "middle" }))
+  assert(not ok and tostring(err):find("split must be", 1, true), tostring(err))
+  assert(not next(by), "a refused spawn called Rex")
+end)
+trial("split=below opens a pane beside the parent, in the background, labelled as a subagent", function()
+  local _, by = spawned(with({ split = "below" }))
+  local s = by["session.new_split"]
+  assert(s and not by["session.new_window"] and not by["session.move_window"])
+  assert(s.anchor_id == "block:parent" and s.direction == "vertical" and s.side == "after" and s.focus == false)
+  assert(s.layout.label == "\226\128\139↳ docs", s.layout.label)
 end)
 dofile = real_dofile
 print("Passed " .. trials .. " spawn mock trials.")

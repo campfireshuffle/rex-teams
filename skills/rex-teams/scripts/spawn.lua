@@ -1,14 +1,23 @@
--- Start a subagent in a background Rex tab and tell it how to report back.
+-- Start a subagent in a background Rex tab, or a pane beside the caller, and
+-- tell it how to report back.
 --
---   rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N]
+--   rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]
 --
 -- command starts the agent CLI; its words are split on spaces. A {prompt}
 -- word is replaced with the agent's first prompt; without one, the prompt
 -- goes last. depth is how many levels of subagents it may start below
--- itself (default 0). It writes nothing, so it works in a sandbox.
+-- itself (default 0). split=right, left, above, or below opens a pane on
+-- that side of the caller instead of a tab. It writes nothing, so it works
+-- in a sandbox.
 local lib = dofile(debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])") .. "lib.lua")
-local a = lib.args('spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N]')
+local a = lib.args('spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]')
 lib.need(a.name and a.cwd and a.task and a.command, lib.usage)
+local sides = {
+  right = { "horizontal", "after" }, left = { "horizontal", "before" },
+  below = { "vertical", "after" }, above = { "vertical", "before" },
+}
+local split = a.split and sides[tostring(a.split)]
+lib.need(not a.split or split, "split must be right, left, above, or below")
 local depth = a.depth or 0
 -- A subagent's limit came on its command line as REX_TEAMS_DEPTH, since
 -- spawn.lua writes nothing (decision 014). Agents the user starts have
@@ -62,36 +71,43 @@ local function level(label)
   return indent and #indent / 4 + 1 or 0
 end
 local windows = lib.tabs(session)
-local parent
+local parent, parent_pane
 for i, tab in ipairs(windows) do
   for _, b in ipairs(tab.blocks) do
-    if b.block_id == me then parent = i end
+    if b.block_id == me then parent, parent_pane = i, b.label end
   end
 end
-local parent_level = parent and level(windows[parent].label) or 0
+-- A subagent in a pane carries its ↳ on the pane, not the tab.
+local parent_level = parent and math.max(level(windows[parent].label), level(parent_pane)) or 0
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
-local created = lib.call("session.new_window", {
-  session_id = session,
-  window_label = label,
-  focus = false,
-  layout = rex.layout.block{
-    flavor = "com.superlogical.terminal.shell",
-    options = { command = argv, cwd = dir.path, exit = { on_completion = false } },
-  },
-})
+local layout = rex.layout.block{
+  flavor = "com.superlogical.terminal.shell",
+  label = split and label or nil,
+  options = { command = argv, cwd = dir.path, exit = { on_completion = false } },
+}
+local created
+if split then
+  created = lib.call("session.new_split", {
+    session_id = session, anchor_id = me, direction = split[1], side = split[2], focus = false, layout = layout,
+  })
+else
+  created = lib.call("session.new_window", { session_id = session, window_label = label, focus = false, layout = layout })
+end
 local window, block = created.window_id, created.block_ids[1]
 
 -- Rex adds new tabs at the end. Move this one after the parent and the
 -- subagents already under it (the deeper tabs that follow it). This runs last
 -- and may fail, for example if that tab just closed: the tab then stays at
 -- the end, and the subagent still has everything it needs.
-local next_tab = (parent or #windows) + 1
-while windows[next_tab] and level(windows[next_tab].label) > parent_level do
-  next_tab = next_tab + 1
-end
-if windows[next_tab] then
-  rex.call("session.move_window", { session_id = session, window_id = window, before_window_id = windows[next_tab].id })
+if not split then
+  local next_tab = (parent or #windows) + 1
+  while windows[next_tab] and level(windows[next_tab].label) > parent_level do
+    next_tab = next_tab + 1
+  end
+  if windows[next_tab] then
+    rex.call("session.move_window", { session_id = session, window_id = window, before_window_id = windows[next_tab].id })
+  end
 end
 
 print("started subagent: " .. tostring(a.name) .. "; message it with: " .. lib.send_command(block, "<message>"))
