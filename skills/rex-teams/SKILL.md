@@ -85,7 +85,7 @@ List your team, then message a teammate by running the command printed next to i
 rex do <skill>/scripts/team.lua
 ```
 
-`$REX_BLOCK` is your reply address.
+`$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) is your reply address.
 
 A tab with one pane goes by its tab label. In a split tab, each pane goes by its own label.
 
@@ -116,7 +116,7 @@ Short IDs that look like a number with an exponent (e.g. `77e564`) get mangled b
 rex do <skill>/scripts/alarm.lua in=1200 message="Check in on the Marketer agent"
 ```
 
-Use `in=SECONDS` once or `every=SECONDS` to repeat. The target defaults to you; pass `block=` to target another agent. Alarms work on this host only, so `host=` is refused. An alarm is a queued message, so it's typed in at its time like any other. `in=` is any positive number of seconds; `every=` is at least 10. A due tick goes out however late; ticks that pile up (Rex down, the machine asleep) collapse into the latest one. The schedule doesn't drift. Then **end your turn**.
+Use `in=SECONDS` once or `every=SECONDS` to repeat. The target defaults to you; pass `block=` to target another agent. Alarms work on this host only, so `host=` is refused, like any argument a script doesn't take. An alarm is a queued message, so it's typed in at its time like any other. `in=` is any positive number of seconds; `every=` is at least 10. A due tick goes out however late; ticks that pile up (Rex down, the machine asleep) collapse into the latest one. The schedule doesn't drift. Then **end your turn**.
 
 Keep the message to a short note to yourself, since you'll still have the conversation. Give a recurring alarm a stop condition, such as "check CI, and cancel this alarm once it's green".
 
