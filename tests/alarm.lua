@@ -143,12 +143,15 @@ trial("a bad interval is refused before anything exists", function()
   fails("in must be a positive number of seconds", function() set({ ["in"] = "soon", message = "x" }) end)
   fails("every must be a positive number of seconds", function() set({ every = -1, message = "x" }) end)
 end)
-trial("host= is refused, since alarms reach this host only", function()
-  local ok, err = pcall(set, { host = "nosuchhost", ["in"] = 3600, message = "x", block = "Marketer" })
-  assert(not ok and #queued() == 0 and #S.calls == 0, "a host= alarm was set")
-  assert(tostring(err):find("alarms reach this host only", 1, true) and not tostring(err):find("%.lua:%d"), tostring(err))
-  ok, err = pcall(set, { host = "nosuchhost", list = true })
-  assert(not ok and tostring(err):find("alarms reach this host only", 1, true) and #S.printed == 0, tostring(err))
+trial("host=, session= or a misspelt key is refused, naming it and the keys alarm.lua takes", function()
+  for _, args in ipairs({ { host = "nosuchhost", ["in"] = 3600, message = "x", block = "Marketer" },
+    { session = "session:s", ["in"] = 60, message = "x" }, { evry = 60, message = "x" }, { list = true, host = "nosuchhost" } }) do
+    reset()
+    local key = args.host and "host" or args.session and "session" or "evry"
+    local ok, err = pcall(set, args)
+    assert(not ok and #queued() == 0 and #S.calls == 0 and #S.printed == 0, "alarm.lua took " .. key .. "=")
+    assert(tostring(err) == "unknown argument " .. key .. "=; this script takes in=, every=, message=, block=, list=", tostring(err))
+  end
 end)
 -- Timers round to whole seconds, so a shorter interval can lose a tick.
 trial("every= is at least 10 seconds; in= takes any positive number", function()

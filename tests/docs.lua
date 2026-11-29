@@ -56,5 +56,9 @@ check("every function ARCHITECTURE names for a script is defined in that script"
   end
 end)
 
+check("SKILL.md gives the reply address for PowerShell too, since Windows is supported", function()
+  assert(skill:find("`$env:REX_BLOCK` in PowerShell", 1, true), "SKILL.md names only the POSIX $REX_BLOCK")
+end)
+
 if failed > 0 then os.exit(1) end
 print("Passed " .. count .. " doc trials.")

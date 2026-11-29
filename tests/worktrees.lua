@@ -126,7 +126,8 @@ local function window(id, label, block)
   return { window_id = id, label = label, layers = {{ blocks = {{ block_id = block, label = "shell" }} }} }
 end
 local real_dofile = dofile
-local function run(script)
+local function run(script, args)
+  rex.args = args or {}
   local output, real_print = {}, print
   print = function(line) output[#output + 1] = line end
   dofile = function(path)
@@ -141,8 +142,7 @@ end
 lib.mkdir(lib.root)
 lib.write(root .. "/task.md", "Mock task: inspect the checkout without editing it.")
 local function spawn(cwd)
-  rex.args = { name = "fix-auth", cwd = cwd, task = root .. "/task.md", command = "mock-agent {prompt}" }
-  return run("spawn.lua")
+  return run("spawn.lua", { name = "fix-auth", cwd = cwd, task = root .. "/task.md", command = "mock-agent {prompt}" })
 end
 windows = { window("window:parent", "Parent", "block:parent"), window("window:other", "Other", "block:other") }
 check("spawn marks linked worktree and prints branch/path", function()

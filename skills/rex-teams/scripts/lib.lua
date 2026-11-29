@@ -9,6 +9,17 @@ function lib.need(ok, why)
   return ok
 end
 
+-- The script's arguments, after refusing any key but those in ALLOWED, so a
+-- misspelt or unsupported one isn't quietly ignored.
+function lib.args(allowed)
+  for key in pairs(rex.args) do
+    local known = false
+    for _, k in ipairs(allowed) do known = known or k == key end
+    lib.need(known, "unknown argument " .. tostring(key) .. "=; this script takes " .. table.concat(allowed, "=, ") .. "=")
+  end
+  return rex.args
+end
+
 lib.windows = package.config:sub(1, 1) == "\\"
 lib.sep = lib.windows and "\\" or "/"
 lib.dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")

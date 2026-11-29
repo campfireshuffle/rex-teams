@@ -8,7 +8,8 @@
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 
-local host = rex.args.host and tostring(rex.args.host)
+local a = lib.args({ "host" })
+local host = a.host and tostring(a.host)
 local mine, me = lib.me()
 local sessions = { { session_id = mine } }
 if host then sessions = lib.call("session.list", {}, host).sessions end

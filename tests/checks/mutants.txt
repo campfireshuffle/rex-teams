@@ -78,3 +78,11 @@ tidy-raises | skills/rex-teams/scripts/postman.lua | local tidied, err = pcall(M
 stage-keeps-all | skills/rex-teams/scripts/postman.lua | elseif id then rex.exec | elseif false then rex.exec | tests/postman.lua | stage folders left by a copy cut short would pile up in /tmp
 stage-removes-queued | skills/rex-teams/scripts/postman.lua | if queued then queued:close() elseif id then | if queued then queued:close() end if id then | tests/postman.lua | cleanup would remove the stage folder of a message still being copied
 live-any-program-011 | skills/rex-teams/scripts/postman.lua | live = not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex" | live = not p.last_exit | tests/postman.lua | live-any-program after blocks() took over the liveness check
+# every entry script: arguments (decision 011 item 3)
+args-ignored | skills/rex-teams/scripts/lib.lua | for key in pairs(rex.args) do | for key in pairs({}) do | tests/hosts.lua | a misspelt or unsupported argument would be quietly ignored
+send-takes-anything | skills/rex-teams/scripts/send.lua | lib.args({ "host", "block", "message", "file" }) | rex.args | tests/hosts.lua | send.lua session= or a misspelt host= would send to the wrong place
+send-refuses-host | skills/rex-teams/scripts/send.lua | { "host", "block", | { "block", | tests/send_command.lua | the commands team.lua and the headers print would be refused
+alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | lib.args({ "in", "every", "message", "block", "list" }) | rex.args | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
+team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args({ "host" }) | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
+spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | lib.args({ "name", "cwd", "task", "command", "depth" }) | rex.args | tests/spawn.lua | a misspelt spawn argument would be ignored and the subagent started anyway
+skill-no-powershell | skills/rex-teams/SKILL.md | `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) is | `$REX_BLOCK` is | tests/docs.lua | a Windows agent would read $REX_BLOCK, which PowerShell doesn't expand, and have no reply address (decision 011 item 4)
