@@ -438,12 +438,35 @@ trial("a postman that quits for an older one closes only its own block", functio
 end)
 trial("cleanup removes the stage folders of messages no longer queued, and only those", function()
   postman("block:pm")
-  os.execute("mkdir -p " .. quote(root .. "/stage/1795671000-gone/inbox/x") .. " " .. quote(root .. "/stage/1795671000-keep") .. " " .. quote(root .. "/stage/notes"))
+  os.execute("mkdir -p " .. quote(root .. "/stage/1795670000-dead") .. " " .. quote(root .. "/stage/1795671000-gone/inbox/x") .. " "
+    .. quote(root .. "/stage/1795671000-keep") .. " " .. quote(root .. "/stage/notes"))
   queue({ id = "1795671000-keep", at = S.now + 3600 })
   start()
-  assert(S.removed and #S.removed == 1 and S.removed[1] == root .. "/stage/1795671000-gone", S.removed and table.concat(S.removed, " "))
+  local removed = S.removed and table.concat(S.removed, " ")
+  assert(removed == root .. "/stage/1795670000-dead " .. root .. "/stage/1795671000-gone", removed)
   local left = table.concat(dirs(root .. "/stage"), " ")
   assert(left == "1795671000-keep notes", left)
+end)
+trial("a postman that's starting during a cleanup stays: it runs rex before it takes its label", function()
+  leftovers()
+  -- Unlabelled when the cleanup lists the blocks; it takes its label just after.
+  S.blocks["block:0-start"] = { session = "s:home", pid = 11 }
+  S.on_close = function() S.blocks["block:0-start"].label = "rex-teams postman" end
+  start()
+  assert(S.blocks["block:0-start"] and closed() == "block:0-dead block:0-loser block:0-shell block:0-tab", closed())
+end)
+trial("a send during a postman's cleanup finds it live, and starts no other", function()
+  -- A fresh postman, which takes its label once it has reported.
+  postman("block:pm")
+  S.blocks["block:pm"].label = nil
+  S.blocks["block:0-dead"] = { session = "s:home", label = "rex-teams postman", pid = 5, last_exit = { exit_code = 1 } }
+  local made
+  S.on_close = function()
+    pcall(P.ensure)
+    made = S.made
+  end
+  start()
+  assert(made == 0 and not S.blocks["block:new"], tostring(made) .. " postmen started during the cleanup")
 end)
 trial("with no stage folder, cleanup does nothing, and a cleanup that fails doesn't stop delivery", function()
   leftovers()
@@ -496,12 +519,61 @@ trial("the one failure rule: a message held 10 minutes past due is dropped, its 
   run_to(1795671000 + P.deadline - 1)
   assert(#me.puts == 0 and #queued() == 2, texts(me.puts))
   run_to(1795671000 + P.deadline + P.poll)
-  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-aaaa to Reviewer may not have arrived: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial tcp: timeout. It isn't sent again. It said: first", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-aaaa to Reviewer can't be delivered: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial tcp: timeout. It isn't sent again. It said: first", 1, true), texts(me.puts))
   assert(not read_msg("1795671000-aaaa") and read_msg("1795671300-bbbb"), table.concat(queued(), " "))
   -- The one behind it is due later, so it waits its own 10 minutes.
   r.script = { "up" }
   run_to(S.t + P.poll)
   assert(#r.puts == 1 and r.puts[1].text:find("second$") and #me.puts == 1, texts(r.puts))
+end)
+trial("a one-shot alarm held at its time has 10 minutes from then, not from when it was set", function()
+  local r = receiver("block:to", { "down" })
+  local me = receiver("block:me")
+  queue({ alarm = true, at = S.now + 1200, text = "later" })
+  start()
+  run_to(1795671000 + 1260)
+  r.script = { "up" }
+  run_to(S.t + P.poll)
+  assert(#r.delivered == 1 and #me.puts == 0 and #queued() == 0, texts(me.puts))
+end)
+trial("the one failure rule's notice names the deadline it used", function()
+  local deadline = P.deadline
+  P.deadline = 120
+  receiver("block:to", { "down" })
+  local me = receiver("block:me")
+  queue({})
+  start()
+  run_to(S.t + 120 + P.poll)
+  P.deadline = deadline
+  assert(#me.puts == 1 and me.puts[1].text:find("within 2 minutes of it being due", 1, true), texts(me.puts))
+end)
+trial("a notice is one line, though Rex's error spans several", function()
+  receiver("block:to")
+  local me = receiver("block:me")
+  queue({})
+  fake.type = function(addr, text)
+    if addr.block == "block:to" then error("rex: block.event failed\n  lib.lua:57: timed out\n", 0) end
+    return real_fake.type(addr, text)
+  end
+  start()
+  run_to(S.t + P.poll)
+  fake.type = real_fake.type
+  assert(#me.puts == 1 and me.puts[1].text:find("may not have arrived: rex: block.event failed lib.lua:57: timed out. It isn't sent again. It said: hi", 1, true), texts(me.puts))
+  assert(not me.puts[1].text:find("[\r\n]"), texts(me.puts))
+end)
+trial("a message dropped at its deadline was never pasted, and its notice keeps Rex's error on one line", function()
+  local r = receiver("block:to")
+  local me = receiver("block:me")
+  queue({})
+  fake.exists = function(addr)
+    if addr.block == "block:to" then error("rex.server: dial failed\n  lib.lua:57: timed out\n", 0) end
+    return real_fake.exists(addr)
+  end
+  start()
+  run_to(S.t + P.deadline + P.poll)
+  assert(#r.puts == 0 and #queued() == 0, texts(r.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial failed lib.lua:57: timed out", 1, true), texts(me.puts))
+  assert(not me.puts[1].text:find("may not have arrived", 1, true) and not me.puts[1].text:find("[\r\n]"), texts(me.puts))
 end)
 trial("the one failure rule drops only a recurring alarm's tick: the next tick goes out", function()
   local r = receiver("block:to", { "down" })
@@ -511,7 +583,7 @@ trial("the one failure rule drops only a recurring alarm's tick: the next tick g
   run_to(1795671900 + P.deadline - 1)
   assert(#me.puts == 0, texts(me.puts))
   run_to(1795671900 + P.deadline + P.poll)
-  assert(#me.puts == 1 and me.puts[1].text:find("Rex couldn't reach it within 10 minutes", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it within 10 minutes", 1, true), texts(me.puts))
   local m = read_msg("1795671000-abcd")
   assert(m and m.k == 1 and not m.pasted_at, "the alarm was dropped whole")
   r.script = { "up" }
@@ -1348,7 +1420,7 @@ trial("D1 a receiver down past 10 minutes: its sender hears once, quoting the te
   start()
   local id = post({ to = "block:to", text = "ship it" })
   run_to(S.t + 700)
-  assert(#me.puts == 1 and me.puts[1].text:find("Message " .. id .. " to Reviewer may not have arrived: Rex couldn't reach it within 10 minutes", 1, true)
+  assert(#me.puts == 1 and me.puts[1].text:find("Message " .. id .. " to Reviewer can't be delivered: Rex couldn't reach it within 10 minutes", 1, true)
     and me.puts[1].text:find("It said: ship it$"), texts(me.puts))
   assert(#queued() == 0 and #r.puts == 0)
   r.script = { "up" }

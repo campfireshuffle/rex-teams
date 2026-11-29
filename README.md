@@ -62,6 +62,7 @@ Open agents in labeled tabs or panes, then talk to one:
 - The postman runs in a session labelled `rex-teams`. It comes back after a Rex restart only with the trust rule above. On Windows it doesn't come back.
 - A subagent that crashes before reporting wakes nobody.
 - Messages are one-way. A reply across hosts works only if the receiver's `rex hosts` can reach the sender's host.
+- A message that can't be delivered for 10 minutes is dropped, with one notice to its sender quoting its text. A recurring alarm drops only that tick. A late message that can be delivered still goes out.
 - `spawn.lua` starts subagents only on your own host. You can message agents on other hosts and send them files, but not start them there yet ([#37](https://github.com/campfireshuffle/rex-teams/issues/37)).
 - A Windows sender can't send files to another host yet.
 - Short IDs that look like a number with an exponent (`77e564`) need `--args` ([#38](https://github.com/campfireshuffle/rex-teams/issues/38)).

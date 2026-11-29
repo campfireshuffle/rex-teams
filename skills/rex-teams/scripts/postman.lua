@@ -20,8 +20,8 @@ M.poll = 2 -- seconds between passes
 
 -- Delivery -------------------------------------------------------------
 
--- The one failure rule: a message not delivered this many seconds after
--- it was due is dropped, and its sender hears once.
+-- The one failure rule: a message that can't be delivered for this many
+-- seconds past due is dropped, and its sender hears once.
 M.deadline = 600
 
 -- The last tick of a recurring alarm due at NOW, 0 before the first. Tick
@@ -41,26 +41,32 @@ local function due(msg, now)
   return true
 end
 
--- Tell MSG's sender WHAT happened to it. The notice rule: never for a
--- message to yourself. A notice is to its sender too, so it never causes one.
+-- Tell MSG's sender WHAT happened to it, quoting its text. The notice
+-- rule: never for a message to yourself. A notice is to its sender too, so
+-- it never causes one.
 local function tell(msg, what)
   if msg.to.block == msg.from.block then return end
-  mail.notice(msg.from, "Message " .. msg.id .. " to " .. msg.to.name .. " " .. what)
+  mail.notice(msg.from, "Message " .. msg.id .. " to " .. msg.to.name .. " " .. what .. ". It said: " .. msg.text)
 end
 
--- MSG can't go: its sender hears WHAT, with its text, and it's deleted.
+-- ERR on one line, as a notice is, though Rex's errors can span several.
+local function one_line(err)
+  return (tostring(err):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+-- MSG can't go: its sender hears WHAT, and it's deleted.
 local function give_up(msg, what)
-  tell(msg, what .. ". It said: " .. msg.text)
+  tell(msg, what)
   mail.remove(msg.id)
 end
 
--- MSG's paste is over, and is never tried again. ERR, if set, is why it
--- may not have arrived; its sender hears that, with its text. A recurring
--- alarm drops only this tick, and a deleted file stays deleted.
-local function finish(msg, err)
-  if err then
-    print("postman: " .. msg.id .. " may not have arrived: " .. err)
-    tell(msg, "may not have arrived: " .. err .. ". It isn't sent again. It said: " .. msg.text)
+-- MSG is over, and is never tried again. WHAT, if set, is what went wrong;
+-- its sender hears it. A recurring alarm drops only this tick, and a
+-- deleted file stays deleted.
+local function finish(msg, what)
+  if what then
+    print("postman: " .. msg.id .. " " .. what)
+    tell(msg, what .. ". It isn't sent again")
   end
   if not msg.every then return mail.remove(msg.id) end
   msg.pasted_at = nil
@@ -70,7 +76,7 @@ end
 -- Deliver MSG as far as it can go at NOW, os.time(). Returns true if MSG
 -- is due and held, so the rest of its receiver's queue waits.
 function M.deliver(msg, now)
-  if msg.pasted_at then return finish(msg, "the postman stopped between its paste and its Enter") end
+  if msg.pasted_at then return finish(msg, "may not have arrived: the postman stopped between its paste and its Enter") end
   if not due(msg, now) then return end
 
   local reached, there, why = pcall(pane.exists, msg.to)
@@ -78,12 +84,12 @@ function M.deliver(msg, now)
     -- The one failure rule. A recurring alarm's tick k fell due at start + k*every.
     local due_at = msg.every and msg.start + msg.k * msg.every or msg.at or msg.posted
     if now - due_at < M.deadline then return true end -- held
-    return finish(msg, "Rex couldn't reach it within 10 minutes of it being due: " .. tostring(there))
+    return finish(msg, ("can't be delivered: Rex couldn't reach it within %g minutes of it being due: %s"):format(M.deadline / 60, one_line(there)))
   end
   if not there then return give_up(msg, "can't be delivered: " .. why) end
   if msg.files then
     local copied, err = pcall(pane.attach, msg.to, msg.files, msg.id)
-    if not copied then return give_up(msg, "wasn't sent: " .. tostring(err)) end
+    if not copied then return give_up(msg, "wasn't sent: " .. one_line(err)) end
   end
 
   -- Saved first, so a postman that stops mid-paste never pastes it again,
@@ -92,7 +98,7 @@ function M.deliver(msg, now)
   if not mail.write(msg, true) then return end
   local ok, err = pcall(pane.type, msg.to, msg.head .. msg.text)
   if ok then return finish(msg) end
-  finish(msg, tostring(err))
+  finish(msg, "may not have arrived: " .. one_line(err))
 end
 
 -- Singleton ------------------------------------------------------------
@@ -100,23 +106,25 @@ end
 -- The label of the sessions that belong to rex-teams alone.
 M.session = "rex-teams"
 
+-- Whether BLOCK, in SESSION, is running `rex`. After a Rex restart, a
+-- postman that had stopped comes back as a shell.
+local function runs_rex(session, block)
+  local p = lib.call("block.method", { session_id = session, block_id = block, method = "process", args = {} })
+  return not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex"
+end
+
 -- Every block in the rex-teams sessions, as { session, block, live }. Rex
 -- is the record: a postman is a block labelled "rex-teams postman", and
 -- it's live while it runs `rex`. It takes the label only after it has
--- reported, so a postman that fails at start never counts. After a Rex
--- restart, a postman that had stopped comes back as a live shell. Labels
--- can repeat, so every rex-teams session counts.
+-- reported, so a postman that fails at start never counts. Labels can
+-- repeat, so every rex-teams session counts.
 local function blocks()
   local out = {}
   for _, s in ipairs(lib.call("session.list", {}).sessions) do
     if s.label == M.session then
       lib.attach(s.session_id)
       for _, b in ipairs(lib.call("session.list_blocks", { session_id = s.session_id }).blocks) do
-        local live = false
-        if b.label == "rex-teams postman" then
-          local p = lib.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "process", args = {} })
-          live = not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex"
-        end
+        local live = b.label == "rex-teams postman" and runs_rex(s.session_id, b.block_id)
         out[#out + 1] = { session = s.session_id, block = b.block_id, live = live }
       end
     end
@@ -136,13 +144,14 @@ function M.live()
 end
 
 -- Clean up after ourselves, once postman ME, in ME_SESSION, is live: close
--- every other block in the rex-teams sessions that isn't a live postman
--- (dead postmen, losers, shells a restart brought back), and remove the
+-- every block in the rex-teams sessions that isn't running `rex` (dead
+-- postmen, losers, shells a restart brought back), and remove the
 -- stage/<id>/ folders of messages no longer in the outbox, left by a copy
--- that was cut short.
+-- that was cut short. A postman runs `rex` before it takes its label, so
+-- one that's starting, or that went live since the listing, stays.
 function M.tidy(me_session, me)
   for _, b in ipairs(blocks()) do
-    if not b.live and b.block ~= me then
+    if not runs_rex(b.session, b.block) then
       lib.call("block.close", { session_id = b.session, block_id = b.block })
     end
   end

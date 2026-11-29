@@ -50,14 +50,14 @@ postman ─ outbox check every 2 s
         ─ each receiver's due messages, in posted order (posted, then seq)
         ─ pane.exists ─► gone, or exited ─► one notice to the sender, with the message's text; the file is deleted
                       └► raises          ─► hold (Rex can't reach it): the rest of that receiver's queue waits, in order;
-                                             10 minutes past due ─► one notice to the sender, with the message's text; dropped
+                                             can't be delivered for 10 minutes ─► one notice to the sender, with the message's text; dropped
                       └► there           ─► attach files (another host) ─► save pasted_at ─► pane.type
 pane.type went through ─► delete the file (a recurring alarm waits for its next tick)
 pane.type raised       ─► one notice to the sender, with the error and the message's text; the file is deleted (a recurring alarm: see below), never pasted again
 a restart finds pasted_at ─► the same notice ("the postman stopped between its paste and its Enter"), deleted (a recurring alarm: see below)
 ```
 
-**The one failure rule:** a message not delivered within 10 minutes of being due gets one notice, quoting its text, and is dropped. A recurring alarm drops only that tick; its next tick goes out as usual. A tick is due at start + k·every, so a recurring alarm whose ticks are 10 minutes apart or less is never dropped: each tick takes over from the last.
+**The one failure rule:** a message that can't be delivered for 10 minutes gets one notice, quoting its text, and is dropped. The 10 minutes count from its due time. A late message that can be delivered (after a sleep, say) still goes out. A recurring alarm drops only that tick; its next tick goes out as usual. A tick is due at start + k·every, so a recurring alarm whose ticks are 10 minutes apart or less is never dropped: each tick takes over from the last.
 
 After a failed paste, a recurring alarm keeps its file and drops only that tick. Every save keeps a deleted file deleted, so deleting a recurring alarm's file, even during its paste, cancels it.
 
@@ -69,7 +69,7 @@ An alarm waiting for its next tick, or a one-shot not yet due, doesn't hold up t
 ```
 receiver gone or exited, or files can't be copied ─► one notice with the message's text, and the file is deleted
 paste or Enter failed, or may not have finished ─► one notice with the message's text, and the message (or a recurring alarm's tick) is dropped
-held 10 minutes past due (Rex can't reach it)     ─► one notice with the message's text, and the message (or a recurring alarm's tick) is dropped
+can't be delivered for 10 minutes (Rex can't reach it) ─► one notice with the message's text, and the message (or a recurring alarm's tick) is dropped
 notices, and messages you sent yourself, never cause notices
 ```
 
@@ -78,7 +78,7 @@ notices, and messages you sent yourself, never cause notices
 alarm.lua ─► mail.post{at=…} or {every=…} ─► outbox     (in= is any positive number; every= is at least 10)
 postman: the first check at or after the due time (a few seconds late) ─► deliver as above
 recurring: tick k at start + k·every, never drifting
-a due tick goes out however late, unless it's held 10 minutes (the one failure rule); ticks that pile up (a restart, a sleep, an unreachable pane) collapse into the latest one
+a due tick goes out however late, unless it can't be delivered for 10 minutes (the one failure rule); ticks that pile up (a restart, a sleep, an unreachable pane) collapse into the latest one
 ```
 
 **Spawn and report**
@@ -103,7 +103,7 @@ postman here ─ rex.server("ws") ─► exists, type on ws; rex cp the files in
 | `/tmp/rex-teams/tasks/<task>/` | A subagent's prompt, report and close command. |
 | `/tmp/rex-teams/depth/<block>` | How many levels of subagents a subagent may start. |
 | `/tmp/rex-teams/postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so senders racing to start one start just one. Released once the new postman is live, or on failure. A lock left by a crashed sender is broken once it's stale. |
-| The `rex-teams` session | Holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: once a postman has its label, it closes every other block in the `rex-teams` sessions that isn't a live postman (dead postmen, losers and shells a restart brought back). |
+| The `rex-teams` session | Holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: once a postman has its label, it closes every block in the `rex-teams` sessions that isn't running `rex` (dead postmen, losers and shells a restart brought back). A postman runs `rex` before it takes its label, so one that's starting stays. |
 
 On Windows the root is `%TEMP%\rex-teams`.
 
