@@ -6,15 +6,15 @@
 --
 -- every= is at least 10 seconds; in= is any positive number.
 -- The target defaults to the calling agent. Alarms reach this host only, so
--- host= is refused. An alarm is a queued message with a time; the postman
--- delivers it as it does every message, by the tick rule in ARCHITECTURE.md
--- (Alarm). Cancel one by deleting its file, which it prints.
+-- host=, like any argument not shown above, is refused. An alarm is a queued
+-- message with a time; the postman delivers it as it does every message, by
+-- the tick rule in ARCHITECTURE.md (Alarm). Cancel one by deleting its file,
+-- which it prints.
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 local mail = dofile(dir .. "mail.lua")
-local a = rex.args
+local a = lib.args({ "in", "every", "message", "block", "list" })
 local need = lib.need
-need(a.host == nil, "alarms reach this host only")
 
 if a.list then
   local _, me = lib.me()

@@ -35,9 +35,19 @@ local function argv(command)
   for word in read(out):gmatch("([^\n]*)\n") do words[#words + 1] = word end
   return words
 end
--- HOST, if given, must arrive as host=HOST before block=.
+-- The keys send.lua takes, as it lists them.
+local send_keys = {}
+for key in read("skills/rex-teams/scripts/send.lua"):match("lib%.args(%b())"):gmatch('"(%w+)"') do send_keys[#send_keys + 1] = key end
+assert(#send_keys > 0, "send.lua doesn't list its keys with lib.args")
+-- HOST, if given, must arrive as host=HOST before block=. send.lua must take
+-- every key the command passes.
 local function arrives(command, message, host)
   local words = argv(command)
+  local args = {}
+  for i = 3, #words do args[assert(words[i]:match("^(%w+)="), words[i])] = true end
+  rex = rex or {}
+  rex.args = args
+  lib.args(send_keys)
   if host then
     assert(table.remove(words, 3) == "host=" .. host, "host changed: " .. command)
   end

@@ -288,4 +288,37 @@ check("two sends in one second are listed, and so delivered, in the order they w
   assert(ok and ok2, tostring(err) .. " " .. tostring(err2))
   assert(#list == 2 and list[1].text == "first" and list[2].text == "second", list[1] and list[1].text)
 end)
+-- Every entry script refuses a key it doesn't take, before it calls Rex or
+-- queues anything, and names the keys it does take.
+local function queued()
+  local p = io.popen("ls '" .. tmp .. "/outbox' 2>/dev/null")
+  local n = #p:read("*a"):gsub("[^\n]", "")
+  p:close()
+  return n
+end
+local function refused(script, args, key, takes)
+  reset()
+  local before = queued()
+  local ok, err = run(script, args)
+  assert(not ok, script .. " took " .. key .. "=")
+  assert(tostring(err) == "unknown argument " .. key .. "=; this script takes " .. takes, tostring(err))
+  assert(#calls == 0 and #printed == 0 and #pasted == 0, table.concat(calls, ", "))
+  assert(queued() == before, "a refused send was queued")
+end
+local send_takes = "host=, block=, message=, file="
+check("send.lua refuses session=", function()
+  refused("send.lua", { session = "session:me", block = "Helper", message = "hi" }, "session", send_takes)
+end)
+check("send.lua refuses a misspelt key instead of sending without it", function()
+  refused("send.lua", { hots = "ws", block = "cccccc", message = "hi" }, "hots", send_takes)
+end)
+check("team.lua refuses session=", function()
+  refused("team.lua", { session = "session:me" }, "session", "host=")
+end)
+check("send.lua still queues with host=, block= and message=", function()
+  reset()
+  local before = queued()
+  assert(run("send.lua", { host = "ws", block = "cccccc", message = "hi" }))
+  assert(printed[1]:match("^queued message ") and queued() == before + 1, printed[1])
+end)
 print("Passed " .. count .. " host trials.")

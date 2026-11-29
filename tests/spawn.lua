@@ -242,5 +242,13 @@ trial("close.md closes exactly the new tab", function()
   lib.write = saved
   assert(written[root .. "-close.md"] == "rex window close -s session:parent window:new\n", tostring(written[root .. "-close.md"]))
 end)
+trial("an unknown key, such as session=, is refused before anything is written or launched", function()
+  local calls = 0
+  rex.call = function() calls = calls + 1 return {} end
+  rex.args = with({ session = "session:parent", depth = 1 })
+  local ok, err = pcall(real_dofile, "skills/rex-teams/scripts/spawn.lua")
+  assert(not ok and tostring(err) == "unknown argument session=; this script takes name=, cwd=, task=, command=, depth=", tostring(err))
+  assert(calls == 0 and not real_open(root .. "-prompt.md"), "a refused spawn called Rex or wrote its prompt")
+end)
 dofile = real_dofile
 print("Passed " .. trials .. " spawn mock trials.")

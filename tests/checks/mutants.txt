@@ -63,3 +63,11 @@ every-alarm-header | skills/rex-teams/scripts/mail.lua | if (o.at or o.every) an
 # lint.lua, spawn.lua
 lint-format | skills/rex-teams/scripts/pane.lua | local pane = {} | local pane = {} local _ = { method="format" } | tests/lint.lua | the lint must catch a screen read however it's spaced
 depth-not-limited | skills/rex-teams/scripts/spawn.lua | depth = math.min(depth, allowed - 1) | | tests/spawn.lua | a subagent could give its own subagents more depth than it was allowed
+
+# every entry script: arguments (decision 011 item 3)
+args-ignored | skills/rex-teams/scripts/lib.lua | for key in pairs(rex.args) do | for key in pairs({}) do | tests/hosts.lua | a misspelt or unsupported argument would be quietly ignored
+send-takes-anything | skills/rex-teams/scripts/send.lua | lib.args({ "host", "block", "message", "file" }) | rex.args | tests/hosts.lua | send.lua session= or a misspelt host= would send to the wrong place
+send-refuses-host | skills/rex-teams/scripts/send.lua | { "host", "block", | { "block", | tests/send_command.lua | the commands team.lua and the headers print would be refused
+alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | lib.args({ "in", "every", "message", "block", "list" }) | rex.args | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
+team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args({ "host" }) | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
+spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | lib.args({ "name", "cwd", "task", "command", "depth" }) | rex.args | tests/spawn.lua | a misspelt spawn argument would be ignored and the subagent started anyway

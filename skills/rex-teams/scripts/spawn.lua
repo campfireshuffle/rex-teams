@@ -7,7 +7,7 @@
 -- goes last. depth is how many levels of subagents it may start below
 -- itself (default 0).
 local lib = dofile(debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])") .. "lib.lua")
-local a = rex.args
+local a = lib.args({ "name", "cwd", "task", "command", "depth" })
 assert(a.name and a.cwd and a.task and a.command, 'usage: spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N]')
 local depth = a.depth or 0
 local task = lib.read(a.task)
