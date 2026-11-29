@@ -46,6 +46,11 @@ trial("outside Rex: a clear error and no lookup", function()
   fails("run this inside a Rex terminal")
   assert(calls == 0)
 end)
+trial("an empty REX_BLOCK is refused, not looked up: Rex reads an empty query as some terminal (#56)", function()
+  env = { REX_BLOCK = "", REX_SESSION = "session:old" }
+  fails("run this inside a Rex terminal")
+  assert(calls == 0)
+end)
 trial("lib.name: a labelled pane in a split tab, else the tab, else the block ID", function()
   local want = { ["block:solo"] = "Solo", ["block:left"] = "Left", ["block:right"] = "Split", ["block:gone"] = "block:gone" }
   for block, name in pairs(want) do

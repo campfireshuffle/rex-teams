@@ -53,17 +53,23 @@ local function rex_cp(host, session, from, to)
 end
 
 -- Copy FILES, absolute paths here, into the inbox of a receiver on another
--- host for message ID, with one rex cp, where lib.inbox says. The
--- receiver's /tmp/rex-teams may be a symlink, and rex cp merges into a
--- symlinked folder only when it's named as the destination, so the stage
--- holds inbox/<block>/<id>/ and goes to /tmp/rex-teams/ itself.
+-- host for message ID, with one rex cp, where lib.inbox says. rex cp
+-- merges into a folder named as its destination, even a symlink, but
+-- doesn't make a missing one. So the copy goes to the deepest folder of the
+-- receiver's root that's there, and the stage holds the rest of the path.
 function pane.attach(addr, files, id)
   local session, block = attach(addr)
   local host = addr.host
-  local uuid = block:gsub("^block:", "")
+  local root = lib.root_on(host, session, block)
+  local there, missing = root, {}
+  while lib.call("block.method", { session_id = session, block_id = block, method = "list_dir", args = { path = there, limit = 1 } }, host).status == "missing" do
+    table.insert(missing, 1, there:match("[^/]+$"))
+    there = there:match("^(.*)/[^/]+$")
+  end
   local stage = lib.path("stage", id)
   local ok, err = pcall(function()
-    local box = table.concat({ stage, "inbox", uuid, id }, "/")
+    local _, folder = lib.inbox(root, block, id, files)
+    local box = table.concat({ stage, unpack(missing) }, "/") .. folder:sub(#root + 1)
     lib.mkdir(box)
     -- -H copies a link named here as its target; links inside a folder
     -- stay links, as rex cp copies them.
@@ -72,14 +78,7 @@ function pane.attach(addr, files, id)
     argv[#argv + 1] = box
     local r = rex.exec(argv)
     if not (r and r.ok) then error("can't copy the files to " .. box .. ": " .. (r and r.stderr or ""), 0) end
-    local root = lib.call("block.method", { session_id = session, block_id = block, method = "list_dir", args = { path = "/tmp/rex-teams", limit = 1 } }, host).status
-    if root == "missing" then
-      -- Without this, rex cp would copy inbox to a missing /tmp/rex-teams
-      -- by renaming it rex-teams, so make /tmp/rex-teams first.
-      lib.mkdir(stage .. "/rex-teams")
-      rex_cp(host, session, stage .. "/rex-teams", ":/tmp/")
-    end
-    rex_cp(host, session, stage .. "/inbox", ":/tmp/rex-teams/")
+    rex_cp(host, session, stage .. "/" .. (missing[1] or "inbox"), ":" .. there .. "/")
   end)
   rex.exec({ "rm", "-rf", stage })
   if not ok then error(err, 0) end

@@ -36,6 +36,11 @@ local function server(name)
       end
       return { windows = out }
     end
+    if method == "block.method" and args.method == "list_dir" and name == "ws" then
+      -- The receiver's root, as its terminal reads ~.
+      assert(args.block_id == "block:far" and args.args.path == "~/.local/state/rex-teams", args.args.path)
+      return { status = "missing", path = "/home/far/.local/state/rex-teams" }
+    end
     if method == "block.method" and args.method == "list_dir" then
       assert(args.block_id == "block:me", "files are found from the sender's terminal")
       local p = args.args.path
@@ -191,7 +196,7 @@ end)
 trial("files for another host are named where they'll land, and copied at delivery", function()
   local id = mail.post({ to = "Builder", host = "ws", text = "see", files = "a.md" })
   local msg = only()
-  local folder = "/tmp/rex-teams/inbox/far/" .. id
+  local folder = "/home/far/.local/state/rex-teams/inbox/far/" .. id
   assert(msg.text == "see [files: " .. folder .. "/a.md; you can remove " .. folder .. " once you've read them]", msg.text)
   assert(msg.files[1] == "/w/a.md" and #msg.files == 1)
   assert(msg.to.host == "ws" and msg.to.block == "block:far")

@@ -32,7 +32,7 @@ for _, name in ipairs({ locked, broken }) do
 end
 sh("chmod 000 " .. quote(src .. "/" .. locked))
 
-local calls, pasted, events, execs, rex_cps, remote_root, cp_result
+local calls, pasted, events, execs, rex_cps, remote_have, cp_result
 
 -- What the stage held when `rex cp` ran, relative to the stage folder.
 local function tree(dir)
@@ -112,15 +112,20 @@ local function local_dir(block, args)
   return { status = "missing", path = p, entries = {} }
 end
 
+-- The receiver's terminal reads ~ as /home/far. Of its root's folders,
+-- those in REMOTE_HAVE are there.
+local far_root = "/home/far/.local/state/rex-teams"
 local function remote_dir(block, args)
-  local path = args.path
-  assert(path == "/tmp/rex-teams" and block == "block:far-0000-cccc", path)
-  return { status = remote_root, path = path, entries = {} }
+  assert(block == "block:far-0000-cccc", block)
+  local path = args.path:gsub("^~", "/home/far")
+  assert(far_root:sub(1, #path) == path, path)
+  return { status = remote_have[path] and "ok" or "missing", path = path, entries = {} }
 end
 
 local function reset()
   calls, pasted, events, execs, rex_cps = {}, {}, {}, {}, {}
-  remote_root, cp_result = "ok", { ok = true, code = 0, stdout = "", stderr = "" }
+  remote_have = { ["/home/far"] = true, ["/home/far/.local"] = true, ["/home/far/.local/state"] = true, [far_root] = true }
+  cp_result = { ok = true, code = 0, stdout = "", stderr = "" }
   sh("rm -rf " .. quote(root))
   local servers = {
     [""] = server("local", {
@@ -260,17 +265,17 @@ check("same host: a single file= string", function()
   deliver()
   assert(has(text(), "] see [files: " .. src .. "/b.md]"), text())
 end)
-check("cross-host: one rex cp with host, session, -r, the stage and :/tmp/rex-teams/", function()
+check("cross-host: one rex cp with host, session, -r, the stage and the receiver's root", function()
   assert(run({ host = "ws", block = "Builder", message = "see", file = "a.md" }))
   deliver()
   local argv, id = copied()
   local stage = root .. "/stage/" .. id
-  local want = { "rex", "-S", "ws", "cp", "-s", "session:far", "-r", stage .. "/inbox", ":/tmp/rex-teams/" }
+  local want = { "rex", "-S", "ws", "cp", "-s", "session:far", "-r", stage .. "/inbox", ":" .. far_root .. "/" }
   assert(#argv == #want, table.concat(argv, " "))
   for i, w in ipairs(want) do assert(argv[i] == w, i .. ": " .. tostring(argv[i])) end
   assert(rex_cps[1].tree == table.concat({ ".", "./" .. id, "./" .. id .. "/inbox", "./" .. id .. "/inbox/far-0000-cccc",
     "./" .. id .. "/inbox/far-0000-cccc/" .. id, "./" .. id .. "/inbox/far-0000-cccc/" .. id .. "/a.md" }, "\n"), rex_cps[1].tree)
-  local folder = "/tmp/rex-teams/inbox/far-0000-cccc/" .. id
+  local folder = far_root .. "/inbox/far-0000-cccc/" .. id
   landed_in("ws", "session:far", "block:far-0000-cccc")
   local suffix = "] see [files: " .. folder .. "/a.md; you can remove " .. folder .. " once you've read them]"
   assert(text():sub(-#suffix) == suffix, text())
@@ -283,7 +288,7 @@ check("cross-host: a list of files and a directory", function()
   for _, p in ipairs({ "/a.md", "/b.md", "/dir", "/dir/sub", "/dir/sub/c.txt" }) do
     assert(has(rex_cps[1].tree, stage_box .. p .. "\n") or rex_cps[1].tree:sub(-#(stage_box .. p)) == stage_box .. p, p .. " missing:\n" .. rex_cps[1].tree)
   end
-  local folder = "/tmp/rex-teams/inbox/far-0000-cccc/" .. id
+  local folder = far_root .. "/inbox/far-0000-cccc/" .. id
   assert(has(text(), "[files: " .. folder .. "/a.md, " .. folder .. "/b.md, " .. folder .. "/dir; you can remove " .. folder .. " once you've read them]"), text())
 end)
 check("odd names: spaces, quotes and unicode arrive as one word each", function()
@@ -308,16 +313,16 @@ check("a failed rex cp: the sender gets its exit code and stderr, nothing pasted
   local notice = undelivered({ host = "ws", block = "Builder", message = "see", file = "a.md" }, "wasn't sent")
   assert(has(notice, "failed (exit 4): boom"), notice)
 end)
-check("/tmp/rex-teams missing on the receiver: created first", function()
-  remote_root = "missing"
+check("a receiver with no root: the stage holds the missing folders, and goes to the deepest one there", function()
+  remote_have = { ["/home/far"] = true, ["/home/far/.local"] = true }
   assert(run({ host = "ws", block = "Builder", message = "see", file = "a.md" }))
   deliver()
-  assert(#rex_cps == 2, "want two rex cp, got " .. #rex_cps)
-  local first, second = rex_cps[1].argv, rex_cps[2].argv
-  assert(first[3] == "ws" and first[6] == "session:far" and first[9] == ":/tmp/", table.concat(first, " "))
-  assert(first[8]:match("/rex%-teams$"), first[8])
-  assert(second[9] == ":/tmp/rex-teams/" and second[8]:match("/inbox$"), table.concat(second, " "))
-  assert(#pasted == 1)
+  assert(#rex_cps == 1, "want one rex cp, got " .. #rex_cps)
+  local argv = rex_cps[1].argv
+  local id = assert(argv[8]:match("/stage/(%d+%-%a%a%a%a)/state$"), argv[8])
+  assert(argv[3] == "ws" and argv[6] == "session:far" and argv[9] == ":/home/far/.local/", table.concat(argv, " "))
+  assert(has(rex_cps[1].tree, "./" .. id .. "/state/rex-teams/inbox/far-0000-cccc/" .. id .. "/a.md"), rex_cps[1].tree)
+  assert(has(text(), "[files: " .. far_root .. "/inbox/far-0000-cccc/" .. id .. "/a.md;"), text())
 end)
 check("the stage is removed on success and on failure", function()
   assert(run({ host = "ws", block = "Builder", message = "see", file = "a.md" }))
@@ -362,16 +367,31 @@ check("a Windows sender can't send files to another host", function()
   fails({ host = "ws", block = "Builder", message = "see", file = "a.md" }, "doesn't work from Windows yet", true)
   assert(rexes() == 0)
 end)
-check("Windows without TEMP: lib.lua stops with an error", function()
+-- lib.lua's root under ENV, an environment, and on Windows if WINDOWS.
+local function root_under(env, windows)
   local real_config = package.config
-  package.config = "\\" .. real_config:sub(2)
-  os.getenv = function(k) if k == "TEMP" then return nil end return real_getenv(k) end
-  local ok, err = pcall(real_dofile, "skills/rex-teams/scripts/lib.lua")
-  os.getenv = function(k) if k == "TEMP" then return "C:\\T" end return real_getenv(k) end
-  local ok2, lib = pcall(real_dofile, "skills/rex-teams/scripts/lib.lua")
+  if windows then package.config = "\\" .. real_config:sub(2) end
+  os.getenv = function(k) if env[k] ~= nil then return env[k] or nil end return real_getenv(k) end
+  local ok, lib = pcall(real_dofile, "skills/rex-teams/scripts/lib.lua")
   package.config, os.getenv = real_config, real_getenv
-  assert(not ok and has(tostring(err), "TEMP"), tostring(err))
-  assert(ok2 and lib.root == "C:\\T\\rex-teams", tostring(lib))
+  if not ok then error(lib, 0) end
+  return lib.root
+end
+check("the root is $XDG_STATE_HOME/rex-teams, else ~/.local/state/rex-teams, and every path is under it", function()
+  assert(root_under({ XDG_STATE_HOME = "/s", HOME = "/h" }) == "/s/rex-teams")
+  assert(root_under({ XDG_STATE_HOME = false, HOME = "/h" }) == "/h/.local/state/rex-teams")
+  assert(root_under({ XDG_STATE_HOME = "", HOME = "/h" }) == "/h/.local/state/rex-teams")
+  local ok, err = pcall(root_under, { XDG_STATE_HOME = false, HOME = false })
+  assert(not ok and has(tostring(err), "HOME isn't set"), tostring(err))
+  load()
+  assert(lib.path("outbox", "x.json") == root .. "/outbox/x.json", lib.path("outbox", "x.json"))
+end)
+check("on Windows the root is %LOCALAPPDATA%\\rex-teams, and an error without it", function()
+  assert(root_under({ LOCALAPPDATA = "C:\\L", XDG_STATE_HOME = "/s" }, true) == "C:\\L\\rex-teams")
+  for _, unset in ipairs({ false, "" }) do
+    local ok, err = pcall(root_under, { LOCALAPPDATA = unset }, true)
+    assert(not ok and has(tostring(err), "LOCALAPPDATA isn't set"), tostring(err))
+  end
 end)
 check("a file that can't be read: error, nothing copied or sent", function()
   for _, host in ipairs({ false, "ws" }) do

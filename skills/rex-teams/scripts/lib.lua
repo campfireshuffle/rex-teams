@@ -24,9 +24,19 @@ lib.windows = package.config:sub(1, 1) == "\\"
 lib.sep = lib.windows and "\\" or "/"
 lib.dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 
--- Agent sandboxes usually let programs write to /tmp.
-lib.root = (lib.windows and assert(os.getenv("TEMP"), "TEMP isn't set, so rex-teams has no folder for its files")
-  or "/tmp") .. lib.sep .. "rex-teams"
+-- Everything rex-teams keeps lives in one folder (decision 012):
+-- $XDG_STATE_HOME/rex-teams, by default ~/.local/state/rex-teams, and
+-- %LOCALAPPDATA%\rex-teams on Windows. An empty variable counts as unset.
+local function env(name)
+  local value = os.getenv(name)
+  return value ~= "" and value or nil
+end
+local function unset(name) return name .. " isn't set, so rex-teams has no folder for its files" end
+if lib.windows then
+  lib.root = lib.need(env("LOCALAPPDATA"), unset("LOCALAPPDATA")) .. "\\rex-teams"
+else
+  lib.root = (env("XDG_STATE_HOME") or lib.need(env("HOME"), unset("HOME")) .. "/.local/state") .. "/rex-teams"
+end
 
 function lib.path(...)
   return table.concat({ lib.root, ... }, lib.sep)
@@ -88,7 +98,7 @@ end
 -- moves to another session, so look its session up instead of trusting an
 -- environment variable.
 function lib.me()
-  return lib.target(nil, lib.need(os.getenv("REX_BLOCK"), "run this inside a Rex terminal"))
+  return lib.target(nil, lib.need(env("REX_BLOCK"), "run this inside a Rex terminal"))
 end
 
 -- A script must attach to a session before it can act on it.
@@ -146,11 +156,19 @@ function lib.locate(session, block, paths)
   return found
 end
 
--- Where FILES, absolute paths here, land in BLOCK's inbox on another host
--- for message ID: their paths there, and the folder holding them. Raises if
--- two share a name or one is the root folder.
-function lib.inbox(block, id, files)
-  local folder = "/tmp/rex-teams/inbox/" .. block:gsub("^block:", "") .. "/" .. id
+-- The root of BLOCK, in SESSION on another HOST, as an absolute path there.
+-- Its environment can't be read from here, so it's the default root,
+-- with ~ read the way BLOCK's terminal reads it. SESSION must be attached.
+function lib.root_on(host, session, block)
+  return lib.call("block.method", { session_id = session, block_id = block, method = "list_dir",
+    args = { path = "~/.local/state/rex-teams", limit = 1 } }, host).path
+end
+
+-- Where FILES, absolute paths here, land in BLOCK's inbox under ROOT, its
+-- root on another host, for message ID: their paths there, and the folder
+-- holding them. Raises if two share a name or one is the root folder.
+function lib.inbox(root, block, id, files)
+  local folder = root .. "/inbox/" .. block:gsub("^block:", "") .. "/" .. id
   local landed, names = {}, {}
   for _, file in ipairs(files) do
     local name = file:match("([^/]+)/*$")

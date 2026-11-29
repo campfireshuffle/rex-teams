@@ -19,6 +19,7 @@ local scripts = repo .. "skills/rex-teams/scripts/"
 local a = rex.args
 local T = "com.superlogical.terminal"
 local quiet = " Test only: don't reply, and don't run anything."
+local lib = dofile(scripts .. "lib.lua")
 local live = dofile(scripts .. "postman.lua").live
 if live()[1] then error("another postman is live, " .. live()[1] .. ", so the battery wouldn't test this checkout's; stop it first", 0) end
 
@@ -52,7 +53,7 @@ local function exists(path)
   if f then f:close() end
   return f ~= nil
 end
-local function outbox(id) return "/tmp/rex-teams/outbox/" .. id .. ".json" end
+local function outbox(id) return lib.path("outbox", id .. ".json") end
 
 -- The scratch session ----------------------------------------------------------
 
@@ -223,7 +224,7 @@ local ok, err = pcall(function()
     f:close()
     id = run("send.lua", { block = b, host = a.host, message = "Cross-host file." .. quiet, file = path })
     ok2, took = delivered(b, id, 90)
-    local landed = "/tmp/rex-teams/inbox/" .. b:gsub("^block:", "") .. "/" .. id
+    local landed = lib.root_on(a.host, far, b) .. "/inbox/" .. b:gsub("^block:", "") .. "/" .. id
     local there = method(b, "list_dir", { path = landed .. "/far-note.md", limit = 1 }, a.host, far).status
     record("pi@" .. a.host, "cross-host file=", ok2 and there == "not_dir" and shows(b, landed .. "/far-note.md", a.host, far),
       ("%.1fs, file %s"):format(took, there))

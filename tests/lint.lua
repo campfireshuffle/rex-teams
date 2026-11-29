@@ -1,6 +1,8 @@
 -- Run from the repo root with `luajit tests/lint.lua` or `lua5.1 tests/lint.lua`.
 -- No script names an agent CLI or reads a pane's screen: the postman treats
--- every receiver alike (decision 005).
+-- every receiver alike (decision 005). And no script names /tmp or a root
+-- of its own: every path goes through lib.path, and lib.lua alone decides
+-- the root (decision 012).
 local names = { "claude", "codex", "opencode", "anthropic", "openai", "gemini", "aider", "cursor-agent" }
 local dir = "skills/rex-teams/scripts/"
 local found = {}
@@ -28,4 +30,25 @@ if #found > 0 then
   os.exit(1)
 end
 print("ok 1 - no script names a CLI or reads a screen")
-print("Passed 1 lint trial.")
+
+local roots = {}
+p = io.popen("ls " .. dir)
+for name in p:lines() do
+  local f = assert(io.open(dir .. name))
+  local text = f:read("*a")
+  f:close()
+  local words = { "/tmp", "TEMP", "TMPDIR", "tmpname" }
+  if name ~= "lib.lua" then
+    for _, w in ipairs({ "rex-teams/", ".local/state", "XDG_STATE_HOME", "LOCALAPPDATA" }) do words[#words + 1] = w end
+  end
+  for _, w in ipairs(words) do
+    if text:find(w, 1, true) then roots[#roots + 1] = name .. " names " .. w end
+  end
+end
+p:close()
+if #roots > 0 then
+  print("not ok 2 - only lib.lua names the root, and nothing names /tmp: " .. table.concat(roots, "; "))
+  os.exit(1)
+end
+print("ok 2 - only lib.lua names the root, and nothing names /tmp")
+print("Passed 2 lint trials.")

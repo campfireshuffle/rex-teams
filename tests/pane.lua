@@ -25,7 +25,7 @@ local function server(name, blocks)
     if method == "block.method" and args.method == "process" then
       return blocks[args.block_id].process or { foreground = { pid = 1, name = "sh" } }
     end
-    if method == "block.method" and args.method == "list_dir" then return { status = "ok" } end
+    if method == "block.method" and args.method == "list_dir" then return { status = "ok", path = args.args.path:gsub("^~", "/home/far") } end
     if method == "block.event" then
       if fail == args.event.type then return nil, "block.event: timed out" end
       events[#events + 1] = { server = name, session = args.session_id, block = args.block_id, event = args.event }

@@ -1,22 +1,22 @@
 -- Messages between agents. Replies, reports, notices and alarms are all
 -- messages; an alarm has `at` or `every`.
 --
---   mail.post{ to, host?, text, files?, at?, every? } -> id, name
+--   mail.post{ to, host?, text, files?, at?, every? } -> id, name, block
 --
 -- post checks TEXT, TO and FILES, and resolves TO (a block ID, short ID or
 -- label on HOST, a label from `rex hosts`) once. Then it makes sure this
--- host's postman is running, writes the message to
--- /tmp/rex-teams/outbox/<id>.json and returns at once. When post raises,
+-- host's postman is running, writes the message to outbox/<id>.json in
+-- the root (lib.root) and returns at once. When post raises,
 -- nothing is queued, so sending again doesn't double the message. NAME is
--- the receiver's name. The postman delivers it; see postman.lua. Delete the
--- file to drop the message or cancel the alarm.
+-- the receiver's name, and BLOCK its full ID. The postman delivers it; see
+-- postman.lua. Delete the file to drop the message or cancel the alarm.
 --
 -- AT is a unix time; EVERY repeats every EVERY seconds from now. The
 -- callers (send.lua, alarm.lua) pass HOST as a string, and at most one of
 -- AT or EVERY, positive. FILES are
 -- paths as the sender's terminal reads them, and must exist. On this host
 -- the message names them; on another host they're copied at delivery into
--- the receiver's /tmp/rex-teams/inbox/<block>/<id>/, which the message names.
+-- inbox/<block>/<id>/ in the receiver's root, which the message names.
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 local mail = {}
@@ -127,7 +127,7 @@ function mail.post(o)
 
   if #paths > 0 and host then
     need(not lib.windows, "file= to another host doesn't work from Windows yet")
-    local landed, folder = lib.inbox(block, id, paths)
+    local landed, folder = lib.inbox(lib.root_on(host, session, block), block, id, paths)
     text = text .. " [files: " .. table.concat(landed, ", ") .. "; you can remove " .. folder .. " once you've read them]"
   elseif #paths > 0 then
     text = text .. " [files: " .. table.concat(paths, ", ") .. "]"
@@ -147,7 +147,7 @@ function mail.post(o)
     files = host and #paths > 0 and paths or nil,
     at = o.at, every = o.every, start = o.every and now,
   })
-  return id, name
+  return id, name, block
 end
 
 return mail
