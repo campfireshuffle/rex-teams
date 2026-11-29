@@ -45,7 +45,7 @@ local function reset()
 end
 
 os.time = function(t) if t then return real_time(t) end return S.now end
-os.getenv = function(k) if S.env[k] ~= nil then return S.env[k] or nil end return real_getenv(k) end
+os.getenv = function(k) if S and S.env[k] ~= nil then return S.env[k] or nil end return real_getenv(k) end
 io.stdout = { write = function(self, ...) for _, s in ipairs({ ... }) do S.out[#S.out + 1] = s end return self end, flush = function() end }
 
 -- Listing a folder takes a fork, and the passes list the outbox thousands
@@ -164,8 +164,13 @@ rex = {
       ok = ok == 0 or ok == true
       return { ok = ok, code = ok and 0 or 1, stdout = "", stderr = "" }
     end
+    -- The collector's find and rm run for real, in the root only.
+    if argv[1] == "find" then
+      assert(argv[2]:sub(1, #root + 1) == root .. "/", "find outside the root: " .. argv[2])
+      return run_sh(argv, {})
+    end
     if argv[1] == "rm" then
-      assert(#argv == 3 and argv[2] == "-rf" and argv[3]:match("^" .. root:gsub("%p", "%%%0") .. "/stage/%d+%-%a%a%a%a$"), "unexpected rm " .. table.concat(argv, " "))
+      assert(#argv == 3 and argv[2] == "-rf" and argv[3]:match("^" .. root:gsub("%p", "%%%0") .. "/%a+/[^/]+$"), "unexpected rm " .. table.concat(argv, " "))
       S.removed = S.removed or {}
       S.removed[#S.removed + 1] = argv[3]
       os.execute("rm -rf " .. quote(argv[3]))
@@ -436,16 +441,90 @@ trial("a postman that quits for an older one closes only its own block", functio
   start()
   assert(S.stopped == 0 and closed() == "block:pm", closed())
 end)
-trial("cleanup removes the stage folders of messages no longer queued, and only those", function()
+-- The collector (decision 012) ---------------------------------------------
+
+-- Plant FOLDER/NAME in the root, holding FILES ({ name = text }), or a file
+-- itself if FILES is a string, last changed AGE seconds ago by the real clock.
+local function plant(folder, name, age, files)
+  local path = root .. "/" .. folder .. "/" .. name
+  if type(files) == "string" then
+    os.execute("mkdir -p " .. quote(root .. "/" .. folder))
+    lib.write(path, files)
+  else
+    os.execute("mkdir -p " .. quote(path))
+    for file, text in pairs(files or {}) do lib.write(path .. "/" .. file, text) end
+  end
+  os.execute("touch -t " .. os.date("%Y%m%d%H%M.%S", real_time() - age) .. " " .. quote(path))
+end
+local function planted(folder, name) return os.execute("test -e " .. quote(root .. "/" .. folder .. "/" .. name)) == 0 end
+local min, day = 60, 24 * 3600
+-- Every row of the table: { folder, name, age, files, kept, why }. Blocks
+-- block:to and block:pm are live; message 1795670000-keep is queued.
+local rows = {
+  { "stage", "1795670000-dead", 11 * min, nil, false, "a stage whose message is gone" },
+  { "stage", "notes", 11 * min, nil, false, "a stage that names no message" },
+  { "stage", "1795670000-keep", 11 * min, nil, true, "a queued message's stage" },
+  { "stage", "1795670000-new", 9 * min, nil, true, "a stage within its grace" },
+  { "inbox", "gone", 11 * min, { ["1-abcd"] = "x" }, false, "the inbox of a closed block" },
+  { "inbox", "to", 11 * min, { ["1-abcd"] = "x" }, true, "a live block's inbox" },
+  { "inbox", "new", 9 * min, nil, true, "an inbox within its grace" },
+  { "depth", "gone", 11 * min, "1\n", false, "the depth of a closed block" },
+  { "depth", "to", 11 * min, "1\n", true, "a live block's depth" },
+  { "depth", "new", 9 * min, "1\n", true, "a depth written before its block exists" },
+  { "tasks", "t-gone", 8 * day, { block = "block:gone\n", ["result.md"] = "x" }, false, "the task of a closed block" },
+  { "tasks", "t-none", 8 * day, { ["prompt.md"] = "x" }, false, "a task that never got a block" },
+  { "tasks", "t-live", 8 * day, { block = "block:to\n" }, true, "a live block's task" },
+  { "tasks", "t-young", 6 * day, { block = "block:gone\n" }, true, "a task within its 7 days" },
+}
+local function plant_rows()
+  for _, r in ipairs(rows) do plant(r[1], r[2], r[3], r[4]) end
+  queue({ id = "1795670000-keep", at = S.now + 7200 })
+end
+local function check_rows()
+  for _, r in ipairs(rows) do
+    assert(planted(r[1], r[2]) == r[5], r[6] .. " (" .. r[1] .. "/" .. r[2] .. ") was " .. (r[5] and "removed" or "kept"))
+  end
+end
+trial("the collector sweeps every row: an orphan past its grace goes; what a live block or a queued message needs stays", function()
   postman("block:pm")
-  os.execute("mkdir -p " .. quote(root .. "/stage/1795670000-dead") .. " " .. quote(root .. "/stage/1795671000-gone/inbox/x") .. " "
-    .. quote(root .. "/stage/1795671000-keep") .. " " .. quote(root .. "/stage/notes"))
-  queue({ id = "1795671000-keep", at = S.now + 3600 })
+  receiver("block:to")
+  plant_rows()
   start()
-  local removed = S.removed and table.concat(S.removed, " ")
-  assert(removed == root .. "/stage/1795670000-dead " .. root .. "/stage/1795671000-gone", removed)
-  local left = table.concat(dirs(root .. "/stage"), " ")
-  assert(left == "1795671000-keep notes", left)
+  check_rows()
+  assert(#S.removed == 6, table.concat(S.removed, " "))
+end)
+trial("the table has one row per kind of file, with its grace", function()
+  local want = { stage = 600, inbox = 600, depth = 600, tasks = 7 * day }
+  assert(#P.rows == 4)
+  for _, row in ipairs(P.rows) do assert(want[row.folder] == row.grace, row.folder .. " " .. row.grace) end
+end)
+trial("the collector runs at start, then hourly from the postman's beat", function()
+  postman("block:pm")
+  receiver("block:to")
+  start()
+  plant_rows()
+  run_to(S.t + P.tidy_every - 2 * P.poll)
+  assert(planted("stage", "1795670000-dead") and planted("tasks", "t-gone"), "swept before the hour")
+  run_to(S.t + 2 * P.poll)
+  check_rows()
+  plant("depth", "gone", 11 * min, "1\n")
+  run_to(S.t + P.tidy_every)
+  assert(not planted("depth", "gone"), "not swept the next hour")
+end)
+trial("a collector that can't ask Rex removes nothing, and delivery goes on", function()
+  postman("block:pm")
+  local r = receiver("block:to")
+  plant("depth", "gone", 11 * min, "1\n")
+  queue({})
+  local real_call = rex.call
+  rex.call = function(method, args)
+    if method == "target.resolve" and args.queries[1] == "block:gone" then error("target.resolve: timed out", 0) end
+    return real_call(method, args)
+  end
+  start()
+  rex.call = real_call
+  assert(planted("depth", "gone") and #r.delivered == 1)
+  assert(table.concat(S.printed, " | "):find("postman: cleanup failed: target.resolve: timed out", 1, true), table.concat(S.printed, " | "))
 end)
 trial("a postman that's starting during a cleanup stays: it runs rex before it takes its label", function()
   leftovers()
@@ -1514,7 +1593,8 @@ end)
 trial("D9 a stage folder left by a cut-short copy is removed at start; a queued message's stage stays, and it's delivered", function()
   local r = people()
   postman("block:pm")
-  os.execute("mkdir -p " .. quote(root .. "/stage/1795670000-dead/inbox") .. " " .. quote(root .. "/stage/1795671000-abcd/inbox"))
+  plant("stage", "1795670000-dead", 11 * min, { inbox = "x" })
+  plant("stage", "1795671000-abcd", 11 * min, { inbox = "x" })
   queue({ host = "ws", files = { "/w/a.md" }, text = "with files" })
   start()
   assert(S.removed and #S.removed == 1 and S.removed[1]:find("1795670000%-dead$"), S.removed and table.concat(S.removed, " "))

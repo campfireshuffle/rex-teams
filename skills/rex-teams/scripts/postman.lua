@@ -1,5 +1,5 @@
 -- One postman per Rex host delivers the queued messages in
--- /tmp/rex-teams/outbox/<id>.json, each of which also holds its delivery
+-- outbox/<id>.json in the root (lib.root), each of which also holds its delivery
 -- state: pasted_at, and a recurring alarm's last tick, k. Every 2 s it reads the outbox and delivers what's due,
 -- oldest first per receiver; deleting a file cancels it. The oldest live
 -- block labelled "rex-teams postman" is the postman; it takes that label
@@ -143,24 +143,60 @@ function M.live()
   return out
 end
 
--- Clean up after ourselves, once postman ME, in ME_SESSION, is live: close
--- every block in the rex-teams sessions that isn't running `rex` (dead
--- postmen, losers, shells a restart brought back), and remove the
--- stage/<id>/ folders of messages no longer in the outbox, left by a copy
--- that was cut short. A postman runs `rex` before it takes its label, so
+-- The collector (decision 012). The owner of each file cleans it up when
+-- its job is done; this reclaims what's left. Each row is a folder in the
+-- root and the owner that keeps an entry in it, a block or a queued
+-- message. An entry whose owner is gone goes once it's older than the
+-- row's grace, so one written just before its block or message exists
+-- stays. A kind of file is one more row.
+local function block_named(name) return "block:" .. name end
+M.rows = {
+  { folder = "stage", grace = 10 * 60, owner = function(id) return id end },
+  { folder = "inbox", grace = 10 * 60, owner = block_named },
+  { folder = "depth", grace = 10 * 60, owner = block_named },
+  -- spawn.lua writes the task's block in it.
+  { folder = "tasks", grace = 7 * 24 * 3600, owner = function(task)
+    local f = io.open(lib.path("tasks", task, "block"))
+    if not f then return end
+    local block = f:read("*l")
+    f:close()
+    return block
+  end },
+}
+M.tidy_every = 3600 -- seconds between collections
+
+-- Whether OWNER, a block ID or a message ID, is still there: a block Rex
+-- has, or a message in the outbox.
+local function there(owner)
+  if not owner then return false end
+  if owner:find("^block:") then
+    return lib.call("target.resolve", { queries = { owner }, kinds = { "block" } }).results[1].status == "resolved"
+  end
+  local f = io.open(mail.file(owner))
+  if f then f:close() end
+  return f ~= nil
+end
+
+-- Clean up: close every block in the rex-teams sessions that isn't
+-- running `rex` (dead postmen, losers, shells a restart brought back),
+-- then sweep the rows. A postman runs `rex` before it takes its label, so
 -- one that's starting, or that went live since the listing, stays.
-function M.tidy(me_session, me)
+-- Windows has no find, so its rows aren't swept yet.
+function M.tidy()
   for _, b in ipairs(blocks()) do
     if not runs_rex(b.session, b.block) then
       lib.call("block.close", { session_id = b.session, block_id = b.block })
     end
   end
-  local stage = lib.call("block.method", { session_id = me_session, block_id = me, method = "list_dir",
-    args = { path = lib.path("stage"), limit = 10000 } })
-  for _, entry in ipairs(stage.entries) do
-    local id = entry.name:match("^%d+%-%a%a%a%a$")
-    local queued = id and io.open(mail.file(id))
-    if queued then queued:close() elseif id then rex.exec({ "rm", "-rf", lib.path("stage", id) }) end
+  if lib.windows then return end
+  for _, row in ipairs(M.rows) do
+    local folder = lib.path(row.folder)
+    lib.mkdir(folder)
+    local old = assert(rex.exec({ "find", folder, "-mindepth", "1", "-maxdepth", "1", "-mmin", "+" .. row.grace / 60 }))
+    lib.need(old.ok, "can't list " .. folder .. ": " .. tostring(old.stderr))
+    for path in old.stdout:gmatch("[^\n]+") do
+      if not there(row.owner(path:sub(#folder + 2))) then rex.exec({ "rm", "-rf", path }) end
+    end
   end
 end
 
@@ -274,13 +310,19 @@ function M.run()
   if live[1] and live[1] < me then return quit("an older postman is running") end
   M.report()
   lib.call("session.set_block_label", { session_id = me_session, block_id = me, label = "rex-teams postman" })
-  -- A failed cleanup mustn't stop delivery.
-  local tidied, err = pcall(M.tidy, me_session, me)
-  if not tidied then print("postman: cleanup failed: " .. tostring(err)) end
+  -- At start, then hourly. A failed cleanup mustn't stop delivery.
+  local tidied_at
+  local function tidy()
+    tidied_at = os.time()
+    local tidied, err = pcall(M.tidy)
+    if not tidied then print("postman: cleanup failed: " .. tostring(err)) end
+  end
+  tidy()
   print("postman: delivering " .. mail.dir())
 
   local said -- the error the last pass stopped on
   local function pass()
+    if os.time() - tidied_at >= M.tidy_every then tidy() end
     local ok, err = pcall(function()
       -- A receiver is held once a message to it is due and isn't over, so
       -- its messages arrive in order.

@@ -95,6 +95,7 @@ local created = lib.call("session.new_window", {
 })
 local window, block = created.window_id, created.block_ids[1]
 lib.write(depth_file(block), depth .. "\n")
+lib.write(lib.path("tasks", task_id, "block"), block .. "\n")
 lib.write(close_file, "rex window close -s " .. session .. " " .. window .. "\n")
 
 -- Rex adds new tabs at the end. Move this one after the parent and the

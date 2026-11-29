@@ -50,7 +50,8 @@ for _, m in ipairs(mutants) do
     local originals, applies = {}, true
     for _, e in ipairs(m.edits) do
       local path = copy .. "/" .. e.file
-      local s = originals[path] or read(path)
+      -- A later edit to the same file applies on top of the earlier ones.
+      local s = read(path)
       originals[path] = originals[path] or s
       local at = s:find(e.old, 1, true)
       if not at or s:find(e.old, at + 1, true) then applies = false break end

@@ -161,7 +161,7 @@ local function spawn(args, opts)
   local ok, err = pcall(real_dofile, "skills/rex-teams/scripts/spawn.lua")
   print = saved_print
   assert(ok, err)
-  for _, name in ipairs({ "-prompt.md", "-close.md", "-new" }) do os.remove(root .. name) end
+  for _, name in ipairs({ "-prompt.md", "-close.md", "-new", "-block" }) do os.remove(root .. name) end
   local by = {}
   for _, c in ipairs(calls) do by[c.method] = c.args end
   return table.concat(out, "\n") .. "\n", by
@@ -241,6 +241,14 @@ trial("close.md closes exactly the new tab", function()
   spawn(base)
   lib.write = saved
   assert(written[root .. "-close.md"] == "rex window close -s session:parent window:new\n", tostring(written[root .. "-close.md"]))
+end)
+trial("the task folder names its block, which keeps it from the collector", function()
+  local written = {}
+  local saved = lib.write
+  lib.write = function(path, value) written[path] = value return saved(path, value) end
+  spawn(base)
+  lib.write = saved
+  assert(written[root .. "-block"] == "block:new\n", tostring(written[root .. "-block"]))
 end)
 trial("an unknown key, such as session=, is refused before anything is written or launched", function()
   local calls = 0
