@@ -75,6 +75,16 @@ local function ls(dir)
   return out
 end
 
+-- The folders in DIR, which the tests make rarely.
+local function dirs(dir)
+  local out, p = {}, io.popen("ls -1p " .. quote(dir) .. " 2>/dev/null")
+  for line in p:lines() do
+    if line:sub(-1) == "/" then out[#out + 1] = line:sub(1, -2) end
+  end
+  p:close()
+  return out
+end
+
 rex = {
   args = {}, json = json,
   call = function(method, args)
@@ -88,7 +98,13 @@ rex = {
       if not b then return { results = { { status = "not_found" } } } end
       return { results = { { status = "resolved", target = { session_id = b.session, block_id = args.queries[1] } } } }
     end
-    if method == "block.close" then S.closed[#S.closed + 1] = args.block_id S.blocks[args.block_id] = nil return {} end
+    if method == "block.close" then
+      assert(S.blocks[args.block_id] and S.blocks[args.block_id].session == args.session_id, "closed " .. args.block_id .. " in the wrong session")
+      if S.on_close then S.on_close(args) end
+      S.closed[#S.closed + 1] = args.block_id
+      S.blocks[args.block_id] = nil
+      return {}
+    end
     if method == "session.list" then
       return { sessions = S.sessions }
     end
@@ -129,8 +145,9 @@ rex = {
       return { foreground = b.pid and { pid = b.pid, name = b.fg or "rex" }, last_exit = b.last_exit }
     end
     if method == "block.method" and args.method == "list_dir" then
-      -- Like Rex, it lists at most LIMIT entries and says if there were more.
-      local entries, names = {}, ls(args.args.path)
+      -- Like Rex, it lists folders, and files too with FILES, at most LIMIT
+      -- entries, and says if there were more.
+      local entries, names = {}, args.args.files and ls(args.args.path) or dirs(args.args.path)
       for i = 1, math.min(#names, args.args.limit or math.huge) do entries[i] = { name = names[i] } end
       return { status = "ok", entries = entries, truncated = #entries < #names }
     end
@@ -146,6 +163,13 @@ rex = {
       local ok = os.execute(table.concat(words, " ") .. " 2>/dev/null")
       ok = ok == 0 or ok == true
       return { ok = ok, code = ok and 0 or 1, stdout = "", stderr = "" }
+    end
+    if argv[1] == "rm" then
+      assert(#argv == 3 and argv[2] == "-rf" and argv[3]:match("^" .. root:gsub("%p", "%%%0") .. "/stage/%d+%-%a%a%a%a$"), "unexpected rm " .. table.concat(argv, " "))
+      S.removed = S.removed or {}
+      S.removed[#S.removed + 1] = argv[3]
+      os.execute("rm -rf " .. quote(argv[3]))
+      return { ok = true, code = 0, stdout = "", stderr = "" }
     end
     assert(argv[1] == "sh" and argv[3]:find("sha256sum", 1, true), "unexpected command " .. table.concat(argv, " "))
     return run_sh(argv, { OSC7577_TOKEN = S.env.OSC7577_TOKEN }, tmp .. "/parent.pid")
@@ -375,6 +399,62 @@ trial("every rex-teams session counts, since labels can repeat", function()
   assert(S.stopped == 0 and S.closed[1] == "block:pm")
 end)
 
+-- Cleanup (decision 011 item 6) ------------------------------------------------
+
+-- The rex-teams sessions as a restart can leave them, around the postman
+-- block:pm: dead postmen, a revived shell, a loser that never ran, and
+-- a newer live postman; and blocks elsewhere that must stay.
+local function leftovers()
+  postman("block:pm")
+  table.insert(S.sessions, { session_id = "s:dup", label = "rex-teams" })
+  table.insert(S.sessions, { session_id = "s:work", label = "work" })
+  table.insert(S.sessions, { session_id = "s:near", label = "rex-teams " })
+  S.blocks["block:0-dead"] = { session = "s:home", label = "rex-teams postman", pid = 5, last_exit = { exit_code = 1 } }
+  S.blocks["block:0-shell"] = { session = "s:dup", label = "rex-teams postman", pid = 6, fg = "fish" }
+  S.blocks["block:0-loser"] = { session = "s:home" }
+  S.blocks["block:0-tab"] = { session = "s:home", label = "notes", pid = 9, fg = "fish" }
+  S.blocks["block:z-live"] = { session = "s:dup", label = "rex-teams postman", pid = 10 }
+  S.blocks["block:0-work"] = { session = "s:work", label = "rex-teams postman", last_exit = { exit_code = 1 } }
+  S.blocks["block:0-near"] = { session = "s:near", label = "rex-teams postman", last_exit = { exit_code = 1 } }
+end
+local function closed()
+  local out = {}
+  for i, id in ipairs(S.closed) do out[i] = id end
+  table.sort(out)
+  return table.concat(out, " ")
+end
+trial("a live postman closes every block in the rex-teams sessions that isn't a live postman, and nothing else", function()
+  leftovers()
+  start()
+  assert(not S.stopped and delivering() == 1)
+  assert(closed() == "block:0-dead block:0-loser block:0-shell block:0-tab", closed())
+  for _, id in ipairs({ "block:pm", "block:z-live", "block:0-work", "block:0-near" }) do assert(S.blocks[id], id .. " was closed") end
+end)
+trial("a postman that quits for an older one closes only its own block", function()
+  leftovers()
+  S.blocks["block:a-old"] = { session = "s:home", label = "rex-teams postman", pid = 4 }
+  start()
+  assert(S.stopped == 0 and closed() == "block:pm", closed())
+end)
+trial("cleanup removes the stage folders of messages no longer queued, and only those", function()
+  postman("block:pm")
+  os.execute("mkdir -p " .. quote(root .. "/stage/1795671000-gone/inbox/x") .. " " .. quote(root .. "/stage/1795671000-keep") .. " " .. quote(root .. "/stage/notes"))
+  queue({ id = "1795671000-keep", at = S.now + 3600 })
+  start()
+  assert(S.removed and #S.removed == 1 and S.removed[1] == root .. "/stage/1795671000-gone", S.removed and table.concat(S.removed, " "))
+  local left = table.concat(dirs(root .. "/stage"), " ")
+  assert(left == "1795671000-keep notes", left)
+end)
+trial("with no stage folder, cleanup does nothing, and a cleanup that fails doesn't stop delivery", function()
+  leftovers()
+  local r = receiver("block:to")
+  queue({})
+  S.on_close = function() error("block.close: timed out", 0) end
+  start()
+  assert(not S.removed and table.concat(S.printed, " | "):find("postman: cleanup failed: block.close: timed out", 1, true), table.concat(S.printed, " | "))
+  assert(delivering() == 1 and #r.delivered == 1)
+end)
+
 -- Delivery --------------------------------------------------------------------
 
 trial("a queued message is pasted with its id, Entered and removed at once", function()
@@ -399,13 +479,57 @@ trial("a receiver Rex can't reach holds its queue, and nobody is told; when it's
   queue({ id = "1795671000-aaaa", text = "first" })
   queue({ id = "1795671000-bbbb", text = "second", seq = 1 })
   start()
-  run_to(S.t + 1200)
+  run_to(S.t + P.deadline - 10)
   assert(#r.puts == 0 and #me.puts == 0 and #queued() == 2, #me.puts)
   -- Back between its two checks in one pass: the second may not pass the first.
   r.script = { "down", "up" }
   run_to(S.t + 5)
   assert(texts(r.delivered):gsub("%[[^]]*%] ", "") == "first | second", texts(r.delivered))
   assert(#queued() == 0)
+end)
+trial("the one failure rule: a message held 10 minutes past due is dropped, its sender told once with its text", function()
+  local r = receiver("block:to", { "down" })
+  local me = receiver("block:me")
+  queue({ id = "1795671000-aaaa", text = "first" })
+  queue({ id = "1795671300-bbbb", posted = S.now + 300, text = "second" })
+  start()
+  run_to(1795671000 + P.deadline - 1)
+  assert(#me.puts == 0 and #queued() == 2, texts(me.puts))
+  run_to(1795671000 + P.deadline + P.poll)
+  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-aaaa to Reviewer may not have arrived: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial tcp: timeout. It isn't sent again. It said: first", 1, true), texts(me.puts))
+  assert(not read_msg("1795671000-aaaa") and read_msg("1795671300-bbbb"), table.concat(queued(), " "))
+  -- The one behind it is due later, so it waits its own 10 minutes.
+  r.script = { "up" }
+  run_to(S.t + P.poll)
+  assert(#r.puts == 1 and r.puts[1].text:find("second$") and #me.puts == 1, texts(r.puts))
+end)
+trial("the one failure rule drops only a recurring alarm's tick: the next tick goes out", function()
+  local r = receiver("block:to", { "down" })
+  local me = receiver("block:me")
+  queue({ every = 900, text = "tick" })
+  start()
+  run_to(1795671900 + P.deadline - 1)
+  assert(#me.puts == 0, texts(me.puts))
+  run_to(1795671900 + P.deadline + P.poll)
+  assert(#me.puts == 1 and me.puts[1].text:find("Rex couldn't reach it within 10 minutes", 1, true), texts(me.puts))
+  local m = read_msg("1795671000-abcd")
+  assert(m and m.k == 1 and not m.pasted_at, "the alarm was dropped whole")
+  r.script = { "up" }
+  run_to(1795672800 + P.poll)
+  assert(#r.puts == 1 and r.puts[1].k == 2 and #me.puts == 1, texts(r.puts))
+end)
+trial("deleting a recurring alarm's file during its paste cancels it (decision 011 item 2)", function()
+  local r = receiver("block:to")
+  queue({ every = 10 })
+  fake.put = function(addr, text)
+    os.remove(root .. "/outbox/1795671000-abcd.json")
+    return real_fake.put(addr, text)
+  end
+  start()
+  run_to(S.t + 11)
+  fake.put = real_fake.put
+  run_to(S.t + 60)
+  assert(#r.puts == 1 and #queued() == 0, #r.puts .. " ticks, " .. #queued() .. " queued")
 end)
 trial("an alarm waiting for its next tick, a one-shot not yet due, or a message to a gone pane doesn't hold up later messages", function()
   local me = receiver("block:me")
@@ -1012,7 +1136,8 @@ local function race(senders, lock)
       for id in pairs(S.blocks) do if id:find("^block:new") and not up[id] then made[#made + 1] = id up[id] = true end end
       table.sort(made)
       if #made > 1 then table.insert(made, 1, table.remove(made)) end
-      for _, id in ipairs(made) do assert(run_in(id)) end
+      -- The first to go live closes the rest before they run.
+      for _, id in ipairs(made) do if S.blocks[id] then assert(run_in(id)) end end
       if not waiting then break end
     end
   end)
@@ -1023,7 +1148,7 @@ end
 trial("six first sends at once start one postman, which holds the lock only while it starts", function()
   local errs = race(6, false)
   assert(#errs == 0, table.concat(errs, "; "))
-  assert(#P.live() == 2 and delivering() == 2, "without the lock: " .. #P.live() .. " postmen, not the 2 round 5 saw")
+  assert(S.made == 6 and #P.live() == 1, "without the lock: " .. S.made .. " blocks, " .. #P.live() .. " postmen")
   reset()
   errs = race(6, true)
   assert(#errs == 0, table.concat(errs, "; "))
