@@ -24,16 +24,16 @@ send.lua  alarm.lua  team.lua  spawn.lua        entry points: parse arguments, p
 
 | File | Job |
 |---|---|
-| `send.lua` | `mail.post` for a message; prints `queued message <id> for <name>`. |
+| `send.lua` | `mail.post` for a message; prints `queued message <id> for <name>; you'll hear back only if it can't be delivered`. |
 | `alarm.lua` | `mail.post` with `at` or `every`; `list=true` lists your alarms. |
-| `team.lua` | Lists agents with ready `send.lua` commands, and the branch and worktree of each agent in a linked worktree. |
+| `team.lua` | Lists agents with ready `send.lua` commands, each one's status (working, idle or blocked) if its CLI reports one with OSC 7501, and the branch and worktree of each agent in a linked worktree. |
 | `spawn.lua` | Starts a subagent. Its report is a `send.lua` command, so it's an ordinary message. |
-| `mail.lua` | `mail.post{to, host?, text, files?, at?, every?} -> id, name` and `mail.list() -> messages`. Post checks the text, the receiver and the files, and raises before queueing, in a plain sentence; `send.lua` and `alarm.lua` check their own arguments. List raises, naming the file, on one that isn't JSON. |
-| `postman.lua` | `deliver(msg, now) -> held`, which takes one message as far as it can go (Rex calls, outbox writes, notices) and returns true if it's due but held, so the rest of its receiver's queue waits; `ensure()`, which starts the postman or raises; `tidy`, the cleanup a postman does once it's live; and the worker loop. |
+| `mail.lua` | `mail.post{to, host?, text, files?, at?, every?} -> id, name, block` and `mail.list() -> messages`. Post checks the text, the receiver and the files, and raises before queueing, in a plain sentence; `send.lua` and `alarm.lua` check their own arguments. List raises, naming the file, on one that isn't JSON. |
+| `postman.lua` | `deliver(msg, now) -> held`, which takes one message as far as it can go (Rex calls, outbox writes, notices) and returns true if it's due but held, so the rest of its receiver's queue waits; `ensure()`, which starts the postman or raises; `tidy`, the collector a postman runs once it's live and then hourly; and the worker loop. |
 | `pane.lua` | `exists(addr)`, `type(addr, text)` (paste, then Enter), `attach(addr, files, id)` (file copies across hosts). |
-| `lib.lua` | Addresses, headers, quoting, `need` for plain refusals. |
+| `lib.lua` | The root and every path in it, addresses, headers, quoting, `need` for plain refusals. |
 
-No script names an agent CLI; `tests/lint.lua` checks.
+No script names an agent CLI, `/tmp` or a root of its own; `tests/lint.lua` checks.
 
 ## Request flows
 
@@ -41,7 +41,7 @@ No script names an agent CLI; `tests/lint.lua` checks.
 ```
 agent ─ rex do send.lua ─► mail.post ─ check, lib.target, postman.ensure ─► (start the postman if it isn't running)
                                      └─ then ─► outbox/<id>.json (tmp + rename); nothing if anything raised
-agent ◄─ "queued message <id> for <name>"
+agent ◄─ "queued message <id> for <name>; you'll hear back only if it can't be delivered"
 ```
 
 **Deliver**
@@ -90,22 +90,25 @@ child  ─ (report.md's notify line) rex do send.lua block=<parent> … ─► a
 **Cross-host**
 ```
 send.lua host=ws ─► mail.post resolves the address on ws, writes the outbox here
-postman here ─ rex.server("ws") ─► exists, type on ws; rex cp the files into ws's inbox first
+postman here ─ rex.server("ws") ─► exists, type on ws; rex cp the files into the inbox in ws's root first
 ```
 
 ## Where state lives
 
-| Path | What |
-|---|---|
-| `/tmp/rex-teams/outbox/<id>.json` | A queued message and its delivery state. Written whole (tmp + rename). Before each paste, the postman saves `pasted_at` in it (and a recurring alarm's tick, `k`), so a postman stopped mid-paste never pastes it again. It deletes the file once delivered or dropped. Delete it to drop a message or cancel an alarm. A file that isn't JSON stops delivery, and the postman says once, in its block, to delete it. |
-| `/tmp/rex-teams/stage/<id>/` | Files on their way to another host, removed after the copy. A postman that goes live removes the ones whose message is no longer in the outbox, left by a copy that was cut short. |
-| `/tmp/rex-teams/inbox/<block>/<id>/` | Files that arrived from another host. The receiver removes them. |
-| `/tmp/rex-teams/tasks/<task>/` | A subagent's prompt, report and close command. |
-| `/tmp/rex-teams/depth/<block>` | How many levels of subagents a subagent may start. |
-| `/tmp/rex-teams/postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so senders racing to start one start just one. Released once the new postman is live, or on failure. A lock left by a crashed sender is broken once it's stale. |
-| The `rex-teams` session | Holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: once a postman has its label, it closes every block in the `rex-teams` sessions that isn't running `rex` (dead postmen, losers and shells a restart brought back). A postman runs `rex` before it takes its label, so one that's starting stays. |
+Everything rex-teams keeps is in one root, which `lib.root` decides and every path goes through `lib.path`: `$XDG_STATE_HOME/rex-teams`, by default `~/.local/state/rex-teams`, and `%LOCALAPPDATA%\rex-teams` on Windows. Nothing is in `/tmp`. On another host, the sender names the receiver's root as `~/.local/state/rex-teams`, with `~` read by the receiver's terminal, since it can't read the receiver's environment.
 
-On Windows the root is `%TEMP%\rex-teams`.
+| Path in the root | What | Cleaned up by |
+|---|---|---|
+| `outbox/<id>.json` | A queued message and its delivery state. Written whole (tmp + rename). Before each paste, the postman saves `pasted_at` in it (and a recurring alarm's tick, `k`), so a postman stopped mid-paste never pastes it again. Delete it to drop a message or cancel an alarm. A file that isn't JSON stops delivery, and the postman says once, in its block, to delete it. | the postman, once it's delivered or dropped |
+| `stage/<id>/` | Files on their way to another host. | the postman, after the copy; the collector, 10 minutes after its message is gone |
+| `inbox/<block>/<id>/` | Files that arrived from another host. | the receiver, once it has read them; the collector, 10 minutes after the block is gone |
+| `depth/<block>` | How many levels of subagents a subagent may start. | the collector, 10 minutes after the block is gone |
+| `tasks/<task>/` | A subagent's prompt, report, close command and block ID. | the collector, 7 days after its block is gone |
+| `postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so senders racing to start one start just one. A lock left by a crashed sender is broken once it's stale. | `ensure`, once the new postman is live, or on failure |
+
+**The collector**, `postman.tidy`, runs when a postman goes live and then hourly from its beat. It's mark and sweep over one table, `M.rows`: each row is a folder, its grace and the owner of each entry, a block or a queued message. An entry whose owner Rex no longer has, or that's no longer in the outbox, goes once it's older than the grace, so one written just before its block or message exists stays. A kind of file is one more row; nothing else cleans up orphans. It reads ages with `find`, so it doesn't sweep on Windows yet.
+
+**The `rex-teams` session** holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: each collection first closes every block in the `rex-teams` sessions that isn't running `rex` (dead postmen, losers and shells a restart brought back). A postman runs `rex` before it takes its label, so one that's starting stays.
 
 ## Rex APIs each part relies on
 
@@ -115,8 +118,10 @@ If Rex grows a better API, this table says what to swap.
 |---|---|---|
 | `pane.exists` | `target.resolve` | the same |
 | `pane.type` | `block.event` paste, then key Enter | a native queue (a CLI's or Rex's), or a Rex "unsent input" signal; then #40 and #41 close |
-| `pane.attach` | `rex cp` | the same |
+| `pane.attach` | `rex cp`, and `block.method list_dir` of `~` on the receiver for its root | the same |
 | postman beat | `rex.after` | the same |
+| the collector | `target.resolve` for live blocks; `find -mmin` for ages | a Rex call that lists a folder with ages |
+| `team.lua` status | `block.method program_status` (OSC 7501) | the same |
 | postman restart | OSC 7577 report, and the trust rule over the scripts folder that README.md quotes | the same |
 | postman singleton | a mkdir lock in `ensure`; `session.list`, `session.list_blocks`, `block.method process` for liveness | a Rex singleton or named service |
 | postman home | `session.list`, `session.create`, `session.new_block` (detached) | a Rex background service |

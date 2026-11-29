@@ -13,7 +13,7 @@ This is an unofficial community skill. It isn't made by or affiliated with Super
 
 Rex already gives agents everything this skill needs: tabs and terminal input. `rex-teams` adds the habits on top. It sets out how a subagent reports back, and it starts every message with the command for replying. A message is typed into the other agent's terminal, so nobody polls.
 
-Messages are queued, and one postman per Rex host delivers them. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
+Messages are queued, and one postman per Rex host delivers them. Everything rex-teams keeps is in `~/.local/state/rex-teams` (`$XDG_STATE_HOME/rex-teams` if you set it; `%LOCALAPPDATA%\rex-teams` on Windows), and the postman removes what closed panes leave there. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
 ## Install
 
@@ -64,6 +64,7 @@ Open agents in labeled tabs or panes, then talk to one:
 - Messages are one-way. A reply across hosts works only if the receiver's `rex hosts` can reach the sender's host.
 - A message that can't be delivered for 10 minutes is dropped, with one notice to its sender quoting its text. A recurring alarm drops only that tick. A late message that can be delivered still goes out.
 - `spawn.lua` starts subagents only on your own host. You can message agents on other hosts and send them files, but not start them there yet ([#37](https://github.com/campfireshuffle/rex-teams/issues/37)).
-- A Windows sender can't send files to another host yet.
+- A Windows sender can't send files to another host yet, and a Windows postman doesn't clean up after closed panes.
+- Files sent to another host land under the receiver's `~/.local/state/rex-teams`, even if its `$XDG_STATE_HOME` is set, since the sender can't read the receiver's environment.
 - Short IDs that look like a number with an exponent (`77e564`) need `--args` ([#38](https://github.com/campfireshuffle/rex-teams/issues/38)).
 - Tested with Rex 0.1.0-preview.25, Claude Code 2.1.326, Codex CLI 0.172.0, Pi 1.6.0 and OpenCode 2.4.1.
