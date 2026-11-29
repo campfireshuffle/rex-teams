@@ -71,3 +71,4 @@ send-refuses-host | skills/rex-teams/scripts/send.lua | { "host", "block", | { "
 alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | lib.args({ "in", "every", "message", "block", "list" }) | rex.args | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
 team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args({ "host" }) | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
 spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | lib.args({ "name", "cwd", "task", "command", "depth" }) | rex.args | tests/spawn.lua | a misspelt spawn argument would be ignored and the subagent started anyway
+skill-no-powershell | skills/rex-teams/SKILL.md | `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) is | `$REX_BLOCK` is | tests/docs.lua | a Windows agent would read $REX_BLOCK, which PowerShell doesn't expand, and have no reply address (decision 011 item 4)
