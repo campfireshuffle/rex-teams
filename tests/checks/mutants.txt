@@ -63,3 +63,18 @@ every-alarm-header | skills/rex-teams/scripts/mail.lua | if (o.at or o.every) an
 # lint.lua, spawn.lua
 lint-format | skills/rex-teams/scripts/pane.lua | local pane = {} | local pane = {} local _ = { method="format" } | tests/lint.lua | the lint must catch a screen read however it's spaced
 depth-not-limited | skills/rex-teams/scripts/spawn.lua | depth = math.min(depth, allowed - 1) | | tests/spawn.lua | a subagent could give its own subagents more depth than it was allowed
+
+# postman.lua: decision 011 (loop 2 round 7, fixer A)
+held-forever | skills/rex-teams/scripts/postman.lua | if now - due_at < M.deadline then return true end | if true then return true end | tests/postman.lua | a message to a host that stays down would be held forever, and its sender never hear (011 item 1)
+deadline-drops-whole-alarm | skills/rex-teams/scripts/postman.lua | return finish(msg, "Rex couldn't reach it | return give_up(msg, "Rex couldn't reach it | tests/postman.lua | a recurring alarm held 10 minutes would be deleted, not just lose that tick (011 item 1)
+deadline-from-start | skills/rex-teams/scripts/postman.lua | msg.every and msg.start + msg.k * msg.every or msg.at | msg.every and msg.start or msg.at | tests/postman.lua | a recurring alarm's tick would count as overdue from when the alarm was set, and be dropped at once
+deadline-silent | skills/rex-teams/scripts/postman.lua | return finish(msg, "Rex couldn't reach it within 10 minutes of it being due: " .. tostring(there)) | return finish(msg) | tests/postman.lua | a message dropped after 10 minutes would vanish without its one notice
+finish-resurrects | skills/rex-teams/scripts/postman.lua | msg.pasted_at = nil\n  mail.write(msg, true) | msg.pasted_at = nil\n  mail.write(msg) | tests/postman.lua | deleting a recurring alarm's file during its paste wouldn't cancel it (011 item 2)
+tick-not-saved-011 | skills/rex-teams/scripts/postman.lua | msg.pasted_at = nil\n  mail.write(msg, true) | msg.pasted_at = nil | tests/postman.lua | tick-not-saved for finish's only_if_there write: the next pass reports a half paste
+tidy-never | skills/rex-teams/scripts/postman.lua | local tidied, err = pcall(M.tidy, me_session, me) | local tidied, err = true | tests/postman.lua | dead postmen and revived shells would pile up in the rex-teams session (011 item 6)
+tidy-closes-live | skills/rex-teams/scripts/postman.lua | if not b.live and b.block ~= me then | if b.block ~= me then | tests/postman.lua | a postman would close another live postman
+tidy-any-session | skills/rex-teams/scripts/postman.lua | if s.label == M.session then\n      lib.attach | if true then\n      lib.attach | tests/postman.lua | a postman would close blocks in the user's own sessions
+tidy-raises | skills/rex-teams/scripts/postman.lua | local tidied, err = pcall(M.tidy, me_session, me)\n  if not tidied then print("postman: cleanup failed: " .. tostring(err)) end | M.tidy(me_session, me) | tests/postman.lua | a cleanup that fails would stop the postman before it delivers anything
+stage-keeps-all | skills/rex-teams/scripts/postman.lua | elseif id then rex.exec | elseif false then rex.exec | tests/postman.lua | stage folders left by a copy cut short would pile up in /tmp
+stage-removes-queued | skills/rex-teams/scripts/postman.lua | if queued then queued:close() elseif id then | if queued then queued:close() end if id then | tests/postman.lua | cleanup would remove the stage folder of a message still being copied
+live-any-program-011 | skills/rex-teams/scripts/postman.lua | live = not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex" | live = not p.last_exit | tests/postman.lua | live-any-program after blocks() took over the liveness check
