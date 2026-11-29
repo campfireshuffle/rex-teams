@@ -17,7 +17,7 @@ send.lua  alarm.lua  team.lua  spawn.lua        entry points: parse arguments, p
          |
      outbox/<id>.json                            one file per message
          |
-     postman.lua (deliver, ensure, run)          delivery (deliver) and the worker
+     postman.lua (deliver, ensure, tidy, run)    delivery (deliver) and the worker
          |
      pane.lua (exists, type, attach)             the one adapter over Rex's terminal calls
 ```
@@ -29,7 +29,7 @@ send.lua  alarm.lua  team.lua  spawn.lua        entry points: parse arguments, p
 | `team.lua` | Lists agents with ready `send.lua` commands, and the branch and worktree of each agent in a linked worktree. |
 | `spawn.lua` | Starts a subagent. Its report is a `send.lua` command, so it's an ordinary message. |
 | `mail.lua` | `mail.post{to, host?, text, files?, at?, every?} -> id, name` and `mail.list() -> messages`. Post checks the text, the receiver and the files, and raises before queueing, in a plain sentence; `send.lua` and `alarm.lua` check their own arguments. List raises, naming the file, on one that isn't JSON. |
-| `postman.lua` | `deliver(msg, now) -> held`, which takes one message as far as it can go (Rex calls, outbox writes, notices) and returns true if it's due but held, so the rest of its receiver's queue waits; `ensure()`, which starts the postman or raises; and the worker loop. |
+| `postman.lua` | `deliver(msg, now) -> held`, which takes one message as far as it can go (Rex calls, outbox writes, notices) and returns true if it's due but held, so the rest of its receiver's queue waits; `ensure()`, which starts the postman or raises; `tidy`, the cleanup a postman does once it's live; and the worker loop. |
 | `pane.lua` | `exists(addr)`, `type(addr, text)` (paste, then Enter), `attach(addr, files, id)` (file copies across hosts). |
 | `lib.lua` | Addresses, headers, quoting, `need` for plain refusals. |
 
@@ -49,14 +49,17 @@ agent ◄─ "queued message <id> for <name>"
 postman ─ outbox check every 2 s
         ─ each receiver's due messages, in posted order (posted, then seq)
         ─ pane.exists ─► gone, or exited ─► one notice to the sender, with the message's text; the file is deleted
-                      └► raises          ─► hold (Rex can't reach it): the rest of that receiver's queue waits, in order
+                      └► raises          ─► hold (Rex can't reach it): the rest of that receiver's queue waits, in order;
+                                             10 minutes past due ─► one notice to the sender, with the message's text; dropped
                       └► there           ─► attach files (another host) ─► save pasted_at ─► pane.type
 pane.type went through ─► delete the file (a recurring alarm waits for its next tick)
 pane.type raised       ─► one notice to the sender, with the error and the message's text; the file is deleted (a recurring alarm: see below), never pasted again
 a restart finds pasted_at ─► the same notice ("the postman stopped between its paste and its Enter"), deleted (a recurring alarm: see below)
 ```
 
-After a failed paste, a recurring alarm keeps its file and drops only that tick; its next tick goes out as usual.
+**The one failure rule:** a message not delivered within 10 minutes of being due gets one notice, quoting its text, and is dropped. A recurring alarm drops only that tick; its next tick goes out as usual. A tick is due at start + k·every, so a recurring alarm whose ticks are 10 minutes apart or less is never dropped: each tick takes over from the last.
+
+After a failed paste, a recurring alarm keeps its file and drops only that tick. Every save keeps a deleted file deleted, so deleting a recurring alarm's file, even during its paste, cancels it.
 
 One postman serves every receiver on this host in one loop. A check of a host that's down takes about 10 s, and a held receiver is checked again every 2 s. So while another host is unreachable, each held receiver on it adds about 10 s to every pass, and every delivery from this host waits that long.
 
@@ -66,6 +69,7 @@ An alarm waiting for its next tick, or a one-shot not yet due, doesn't hold up t
 ```
 receiver gone or exited, or files can't be copied ─► one notice with the message's text, and the file is deleted
 paste or Enter failed, or may not have finished ─► one notice with the message's text, and the message (or a recurring alarm's tick) is dropped
+held 10 minutes past due (Rex can't reach it)     ─► one notice with the message's text, and the message (or a recurring alarm's tick) is dropped
 notices, and messages you sent yourself, never cause notices
 ```
 
@@ -74,7 +78,7 @@ notices, and messages you sent yourself, never cause notices
 alarm.lua ─► mail.post{at=…} or {every=…} ─► outbox     (in= is any positive number; every= is at least 10)
 postman: the first check at or after the due time (a few seconds late) ─► deliver as above
 recurring: tick k at start + k·every, never drifting
-a due tick goes out however late; ticks that pile up (a restart, a sleep, an unreachable pane) collapse into the latest one
+a due tick goes out however late, unless it's held 10 minutes (the one failure rule); ticks that pile up (a restart, a sleep, an unreachable pane) collapse into the latest one
 ```
 
 **Spawn and report**
@@ -94,12 +98,12 @@ postman here ─ rex.server("ws") ─► exists, type on ws; rex cp the files in
 | Path | What |
 |---|---|
 | `/tmp/rex-teams/outbox/<id>.json` | A queued message and its delivery state. Written whole (tmp + rename). Before each paste, the postman saves `pasted_at` in it (and a recurring alarm's tick, `k`), so a postman stopped mid-paste never pastes it again. It deletes the file once delivered or dropped. Delete it to drop a message or cancel an alarm. A file that isn't JSON stops delivery, and the postman says once, in its block, to delete it. |
-| `/tmp/rex-teams/stage/<id>/` | Files on their way to another host, removed after the copy. |
+| `/tmp/rex-teams/stage/<id>/` | Files on their way to another host, removed after the copy. A postman that goes live removes the ones whose message is no longer in the outbox, left by a copy that was cut short. |
 | `/tmp/rex-teams/inbox/<block>/<id>/` | Files that arrived from another host. The receiver removes them. |
 | `/tmp/rex-teams/tasks/<task>/` | A subagent's prompt, report and close command. |
 | `/tmp/rex-teams/depth/<block>` | How many levels of subagents a subagent may start. |
 | `/tmp/rex-teams/postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so senders racing to start one start just one. Released once the new postman is live, or on failure. A lock left by a crashed sender is broken once it's stale. |
-| The `rex-teams` session | Holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. |
+| The `rex-teams` session | Holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: once a postman has its label, it closes every other block in the `rex-teams` sessions that isn't a live postman (dead postmen, losers and shells a restart brought back). |
 
 On Windows the root is `%TEMP%\rex-teams`.
 
