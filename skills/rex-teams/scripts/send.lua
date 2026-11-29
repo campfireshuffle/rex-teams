@@ -17,7 +17,7 @@
 -- file= attaches a file or folder; for several, pass
 -- --args '{"block":…,"message":…,"file":["a","b"]}'. On this host the
 -- message lists their paths. On another host they're copied into
--- /tmp/rex-teams/inbox/<block>/<id>/ there before the message goes, and the
+-- inbox/<block>/<id>/ in the root there before the message goes, and the
 -- message says the receiver can remove that folder once it has read them.
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
@@ -25,4 +25,4 @@ local mail = dofile(dir .. "mail.lua")
 local a = lib.args({ "host", "block", "message", "file" })
 lib.need(a.message ~= nil and a.block ~= nil, "usage: send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]")
 local id, name = mail.post({ to = tostring(a.block), host = a.host and tostring(a.host), text = tostring(a.message), files = a.file })
-print("queued message " .. id .. " for " .. name)
+print("queued message " .. id .. " for " .. name .. "; you'll hear back only if it can't be delivered")

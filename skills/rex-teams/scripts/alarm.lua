@@ -35,6 +35,8 @@ need(type(seconds) == "number" and seconds > 0, (a.every and "every" or "in") ..
 need(not a.every or a.every >= 10, "every must be at least 10 seconds")
 need(a.message ~= nil, "message is required")
 local _, me = lib.me()
-local id, name = mail.post({ to = a.block and tostring(a.block) or me, text = tostring(a.message),
+local id, name, to = mail.post({ to = a.block and tostring(a.block) or me, text = tostring(a.message),
   at = a["in"] and os.time() + a["in"], every = a.every })
-print("alarm: " .. id .. " for " .. name .. ". Cancel it with: rm " .. lib.quote(mail.file(id)))
+-- Nobody hears that an alarm to yourself can't be delivered.
+local contract = to == me and "it arrives here" or "you'll hear back only if it can't be delivered"
+print("queued alarm " .. id .. " for " .. name .. "; " .. contract .. ". Cancel it with: rm " .. lib.quote(mail.file(id)))

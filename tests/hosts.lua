@@ -11,11 +11,12 @@ local servers, calls, pasted, events, printed, hostname
 
 -- A mock Rex server: its sessions and blocks.
 local function server(name, host_id, sessions)
-  local s = { name = name, host_id = host_id, sessions = sessions }
+  local s = { name = name, host_id = host_id, sessions = sessions, status = {} }
   function s.call(method, args)
     calls[#calls + 1] = name .. " " .. method
     if method == "session.attach" then return {} end
     -- Like Rex, list_dir always answers with entries: here, an empty outbox.
+    if method == "block.method" and args.method == "program_status" then return { records = s.status[args.block_id] or {} } end
     if method == "block.method" then return args.method == "list_dir" and { status = "ok", entries = {} } or {} end
     if method == "server.status" then return { host_id = s.host_id } end
     if method == "session.list" then
@@ -165,7 +166,7 @@ check("a local send by full ID, short ID or label, with no session= anywhere", f
     reset()
     assert(run("send.lua", { block = block, message = "hi" }))
     assert(#pasted == 0, "send.lua typed into the receiver")
-    assert(printed[1]:match("^queued message %d+%-%a%a%a%a for Chief$"), printed[1]) -- the mock names every pane by its tab
+    assert(printed[1]:match("^queued message %d+%-%a%a%a%a for Chief; you'll hear back only if it can't be delivered$"), printed[1]) -- the mock names every pane by its tab
     deliver()
     local p = assert(pasted[1])
     assert(p.server == "local" and p.block == "block:peer-00000-bbbbbb" and p.session == "session:me")
@@ -243,6 +244,14 @@ check("team.lua host= lists remote agents with host= in their commands", functio
   -- team.lua host= reads only the other host: this host's git can't read
   -- remote checkouts. So no local calls.
   for _, c in ipairs(calls) do assert(not c:find("^local "), "unexpected call " .. c) end
+end)
+check("team.lua host= shows the status a remote agent reports, and nothing for one that doesn't", function()
+  reset()
+  servers.ws.status["block:far-00000-cccccc"] = { { state = "working", updated_at = "2026-11-29T12:00:00Z" } }
+  assert(run("team.lua", { host = "ws" }))
+  local all = table.concat(printed, "\n")
+  assert(has(all, "message='<message>'\n  status: working\nBuilder "), all)
+  assert(select(2, all:gsub("status:", "")) == 1, all)
 end)
 check("team.lua host= names an unlabeled session by its ID", function()
   reset()

@@ -106,7 +106,7 @@ check("branch lookup failure is not called detached HEAD", function()
 end)
 
 local marker = "\226\128\139"
-local windows, processes, created, moves = {}, {}, {}, {}
+local windows, processes, statuses, created, moves = {}, {}, {}, {}, {}
 rex.layout = { block = function(value) return value end }
 rex.call = function(method, args)
   if method == "session.attach" then return {} end
@@ -114,6 +114,10 @@ rex.call = function(method, args)
   if method == "block.method" then
     if args.method == "list_dir" then return { status = "ok", path = args.args.path } end
     if args.method == "process" then return processes[args.block_id] end
+    if args.method == "program_status" then
+      if statuses[args.block_id] == false then return nil, "block.method: not a terminal" end
+      return { records = statuses[args.block_id] or {} }
+    end
   end
   if method == "session.new_window" then
     created[#created + 1] = args
@@ -206,6 +210,24 @@ check("team does not use stale cwd from the launch label", function()
   assert(not run("team.lua"):find("worktree:", 1, true))
   processes["block:child"] = { foreground = {} }
   assert(not run("team.lua"):find("worktree:", 1, true))
+end)
+check("team shows the status each agent reports: blocked over working over idle, and nothing without one or from a block that isn't a terminal", function()
+  local function record(state) return { state = state, updated_at = "2026-11-29T12:00:00Z" } end
+  local want = {
+    { {}, nil },
+    { false, nil },
+    { { record("idle") }, "idle" },
+    { { record("done"), record("error"), record("new") }, "idle" },
+    { { record("idle"), record("working") }, "working" },
+    { { record("working"), record("blocked") }, "blocked" },
+  }
+  for _, case in ipairs(want) do
+    statuses["block:child"] = case[1]
+    local output = run("team.lua")
+    local got = output:match("block='block:child'[^\n]*\n  status: (%a+)")
+    assert(got == case[2], tostring(case[2]) .. " wanted, got " .. tostring(got) .. ":\n" .. output)
+    assert(select(2, output:gsub("status:", "")) == (case[2] and 1 or 0), output)
+  end
 end)
 command("rm", "-rf", root)
 print("Passed " .. count .. " mock trials with real Git fixtures.")
