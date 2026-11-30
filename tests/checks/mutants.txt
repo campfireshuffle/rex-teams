@@ -90,8 +90,7 @@ spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | lib.args({ "name", "
 skill-no-powershell | skills/rex-teams/SKILL.md | `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) is | `$REX_BLOCK` is | tests/docs.lua | a Windows agent would read $REX_BLOCK, which PowerShell doesn't expand, and have no reply address (decision 011 item 4)
 
 # decision 012: one root, one collector (loop 2 round 8)
-root-xdg-ignored | skills/rex-teams/scripts/lib.lua | (env("XDG_STATE_HOME") or lib.need | (lib.need | tests/files.lua | a user's $XDG_STATE_HOME would be ignored
-root-empty-xdg | skills/rex-teams/scripts/lib.lua | return value ~= "" and value or nil | return value | tests/files.lua | an empty $XDG_STATE_HOME would put the root at /rex-teams
+root-empty-home | skills/rex-teams/scripts/lib.lua | return value ~= "" and value or nil | return value | tests/files.lua | an empty $HOME would put the root at /.local/state/rex-teams
 root-windows-temp | skills/rex-teams/scripts/lib.lua | lib.need(env("LOCALAPPDATA"), | lib.need(env("TEMP"), | tests/files.lua | Windows would keep state in the temp folder, which is cleared under it
 me-empty-block | skills/rex-teams/scripts/lib.lua | lib.need(env("REX_BLOCK"), | lib.need(os.getenv("REX_BLOCK"), | tests/me.lua | an empty REX_BLOCK would resolve to some other terminal, and replies go there (#56)
 inbox-sender-root | skills/rex-teams/scripts/mail.lua | lib.inbox(lib.root_on(host, session, block), | lib.inbox(lib.root, | tests/mail.lua | a message would name files under the sender's root, not where they land on the receiver
@@ -116,3 +115,9 @@ team-status-invented | skills/rex-teams/scripts/team.lua | if not r or #r.record
 team-status-local-only | skills/rex-teams/scripts/team.lua | local api = host and assert(rex.server(host)) or rex | local api = rex | tests/hosts.lua | team.lua host= would ask this host for another host's statuses
 ack-no-contract | skills/rex-teams/scripts/send.lua | " for " .. name .. "; you'll hear back only if it can't be delivered") | " for " .. name) | tests/hosts.lua | a sender wouldn't know it hears back only on failure, and would wait for a reply
 alarm-ack-self | skills/rex-teams/scripts/alarm.lua | local contract = to == me and | local contract = false and | tests/alarm.lua | an alarm to yourself would promise a notice that never comes
+
+# loop 2 round 9: a fixed root, a block that closes mid-lookup, a shallow collector
+root-from-xdg | skills/rex-teams/scripts/lib.lua | lib.root = lib.need(env("HOME"), unset("HOME")) .. "/.local/state/rex-teams" | lib.root = (env("XDG_STATE_HOME") or lib.need(env("HOME"), unset("HOME")) .. "/.local/state") .. "/rex-teams" | tests/files.lua | a sender whose shell sets $XDG_STATE_HOME would queue where the postman Rex starts never looks, and every message is stranded
+live-gone-raises | skills/rex-teams/scripts/postman.lua | if tostring(p):find("code=not_found", 1, true) then return false end | | tests/postman.lua | a postman block that closes while a send checks for a postman would make the send fail
+live-swallows-all | skills/rex-teams/scripts/postman.lua | if tostring(p):find("code=not_found", 1, true) then return false end | return false | tests/postman.lua | a Rex that can't be asked would look like no postman, and a send would start a second one
+gc-deep | skills/rex-teams/scripts/postman.lua | "-mindepth", "1", "-maxdepth", "1", | "-mindepth", "1", | tests/postman.lua | the collector would read inbox/<block>/<id> as owned by block "<block>/<id>", and remove a live receiver's unread files after 10 min

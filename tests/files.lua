@@ -377,12 +377,16 @@ local function root_under(env, windows)
   if not ok then error(lib, 0) end
   return lib.root
 end
-check("the root is $XDG_STATE_HOME/rex-teams, else ~/.local/state/rex-teams, and every path is under it", function()
-  assert(root_under({ XDG_STATE_HOME = "/s", HOME = "/h" }) == "/s/rex-teams")
-  assert(root_under({ XDG_STATE_HOME = false, HOME = "/h" }) == "/h/.local/state/rex-teams")
-  assert(root_under({ XDG_STATE_HOME = "", HOME = "/h" }) == "/h/.local/state/rex-teams")
-  local ok, err = pcall(root_under, { XDG_STATE_HOME = false, HOME = false })
-  assert(not ok and has(tostring(err), "HOME isn't set"), tostring(err))
+check("the root is ~/.local/state/rex-teams whatever $XDG_STATE_HOME says, and every path is under it", function()
+  -- A postman Rex starts never sees the shell's XDG_STATE_HOME, so the
+  -- sender's root and the postman's must not depend on it.
+  for _, xdg in ipairs({ "/s", "", false }) do
+    assert(root_under({ XDG_STATE_HOME = xdg, HOME = "/h" }) == "/h/.local/state/rex-teams", tostring(xdg))
+  end
+  for _, unset in ipairs({ false, "" }) do
+    local ok, err = pcall(root_under, { XDG_STATE_HOME = "/s", HOME = unset })
+    assert(not ok and has(tostring(err), "HOME isn't set"), tostring(err))
+  end
   load()
   assert(lib.path("outbox", "x.json") == root .. "/outbox/x.json", lib.path("outbox", "x.json"))
 end)

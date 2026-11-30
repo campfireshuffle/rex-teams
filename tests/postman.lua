@@ -493,6 +493,18 @@ trial("the collector sweeps every row: an orphan past its grace goes; what a liv
   check_rows()
   assert(#S.removed == 6, table.concat(S.removed, " "))
 end)
+trial("the collector looks one level deep: a live block's old unread file stays", function()
+  postman("block:pm")
+  receiver("block:to")
+  plant("inbox", "to", 11 * min, { ["1-abcd"] = "x" })
+  local inner = root .. "/inbox/to/1-abcd"
+  os.execute("touch -t " .. os.date("%Y%m%d%H%M.%S", real_time() - 11 * min) .. " " .. quote(inner))
+  os.execute("touch -t " .. os.date("%Y%m%d%H%M.%S", real_time() - 11 * min) .. " " .. quote(root .. "/inbox/to"))
+  start()
+  assert(os.execute("test -e " .. quote(inner)) == 0, "the live block's file was removed")
+  assert(not table.concat(S.printed, " | "):find("cleanup failed", 1, true), table.concat(S.printed, " | "))
+  assert(not S.removed, table.concat(S.removed or {}, " "))
+end)
 trial("the table has one row per kind of file, with its grace", function()
   local want = { stage = 600, inbox = 600, depth = 600, tasks = 7 * day }
   assert(#P.rows == 4)
@@ -1191,6 +1203,32 @@ end)
 trial("ensure starts a postman when the only postman block isn't live", function()
   postman("block:first", { fg = "fish" })
   assert(ensure("starts") == nil and S.new_block)
+end)
+trial("a block that closes between the listing and its process check doesn't count, and ensure goes on", function()
+  postman("block:first")
+  S.blocks["block:0-closing"] = { session = "s:home", label = "rex-teams postman", pid = 3 }
+  local real_call = rex.call
+  rex.call = function(method, args)
+    local r = real_call(method, args)
+    if method == "session.list_blocks" then S.blocks["block:0-closing"] = nil end
+    return r
+  end
+  local ok, err = pcall(ensure, "hangs")
+  rex.call = real_call
+  assert(ok, tostring(err))
+  assert(not S.new_block, "started a second postman")
+end)
+trial("a process check that fails for another reason raises, so ensure starts no second postman", function()
+  postman("block:first")
+  local real_call = rex.call
+  rex.call = function(method, args)
+    if method == "block.method" and args.method == "process" then error("rex: timed out (status=504)", 0) end
+    return real_call(method, args)
+  end
+  local ok, err = pcall(ensure, "starts")
+  rex.call = real_call
+  assert(not ok and tostring(err):find("timed out", 1, true), tostring(err))
+  assert(not S.new_block, "started a second postman")
 end)
 trial("ensure returns when an older postman wins", function()
   assert(ensure("loses") == nil)

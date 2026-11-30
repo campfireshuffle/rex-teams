@@ -107,9 +107,14 @@ end
 M.session = "rex-teams"
 
 -- Whether BLOCK, in SESSION, is running `rex`. After a Rex restart, a
--- postman that had stopped comes back as a shell.
+-- postman that had stopped comes back as a shell. A block that closed since
+-- it was listed isn't running anything; any other failure raises.
 local function runs_rex(session, block)
-  local p = lib.call("block.method", { session_id = session, block_id = block, method = "process", args = {} })
+  local ok, p = pcall(lib.call, "block.method", { session_id = session, block_id = block, method = "process", args = {} })
+  if not ok then
+    if tostring(p):find("code=not_found", 1, true) then return false end
+    error(p, 0)
+  end
   return not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex"
 end
 

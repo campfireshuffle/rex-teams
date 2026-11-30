@@ -24,9 +24,11 @@ lib.windows = package.config:sub(1, 1) == "\\"
 lib.sep = lib.windows and "\\" or "/"
 lib.dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 
--- Everything rex-teams keeps lives in one folder (decision 012):
--- $XDG_STATE_HOME/rex-teams, by default ~/.local/state/rex-teams, and
--- %LOCALAPPDATA%\rex-teams on Windows. An empty variable counts as unset.
+-- Everything rex-teams keeps lives in one fixed folder (decision 012):
+-- ~/.local/state/rex-teams, and %LOCALAPPDATA%\rex-teams on Windows. It
+-- ignores $XDG_STATE_HOME: a postman Rex starts never sees the shell's
+-- variables, so a root read from one would strand every message. An empty
+-- variable counts as unset.
 local function env(name)
   local value = os.getenv(name)
   return value ~= "" and value or nil
@@ -35,7 +37,7 @@ local function unset(name) return name .. " isn't set, so rex-teams has no folde
 if lib.windows then
   lib.root = lib.need(env("LOCALAPPDATA"), unset("LOCALAPPDATA")) .. "\\rex-teams"
 else
-  lib.root = (env("XDG_STATE_HOME") or lib.need(env("HOME"), unset("HOME")) .. "/.local/state") .. "/rex-teams"
+  lib.root = lib.need(env("HOME"), unset("HOME")) .. "/.local/state/rex-teams"
 end
 
 function lib.path(...)
