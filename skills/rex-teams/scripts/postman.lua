@@ -66,7 +66,7 @@ end
 local function finish(msg, what)
   if what then
     print("postman: " .. msg.id .. " " .. what)
-    tell(msg, what .. ". It isn't sent again")
+    tell(msg, what .. ". It won't be sent again")
   end
   if not msg.every then return mail.remove(msg.id) end
   msg.pasted_at = nil
@@ -84,12 +84,12 @@ function M.deliver(msg, now)
     -- The one failure rule. A recurring alarm's tick k fell due at start + k*every.
     local due_at = msg.every and msg.start + msg.k * msg.every or msg.at or msg.posted
     if now - due_at < M.deadline then return true end -- held
-    return finish(msg, ("can't be delivered: Rex couldn't reach it within %g minutes of it being due: %s"):format(M.deadline / 60, one_line(there)))
+    return finish(msg, ("can't be delivered: Rex couldn't reach it for %g minutes after it was due: %s"):format(M.deadline / 60, one_line(there)))
   end
   if not there then return give_up(msg, "can't be delivered: " .. why) end
   if msg.files then
     local copied, err = pcall(pane.attach, msg.to, msg.files, msg.id)
-    if not copied then return give_up(msg, "wasn't sent: " .. one_line(err)) end
+    if not copied then return give_up(msg, "wasn't sent, because its files couldn't be copied: " .. one_line(err)) end
   end
 
   -- Saved first, so a postman that stops mid-paste never pastes it again,
@@ -247,10 +247,10 @@ local function start()
     -- A postman that finds an older one closes its own block, so this call
     -- can fail; the next check then finds the older one.
     local asked, p = pcall(lib.call, "block.method", { session_id = session, block_id = block, method = "process", args = {} })
-    if asked and p.last_exit then return "the postman didn't start." .. hint end
+    if asked and p.last_exit then return "the postman didn't start, so nothing was queued." .. hint end
     rex.sleep(0.05)
   end
-  return "the postman didn't start within 5s." .. hint
+  return "the postman didn't start within 5s, so nothing was queued." .. hint
 end
 
 -- Make sure this host's postman is running, starting it if not. Raises if
@@ -289,7 +289,7 @@ function M.report()
     .. 'printf "%s:%s" "$body" "$OSC7577_TOKEN" | sha256sum | cut -c1-64', "sh", tostring(os.time()), "argv=" .. table.concat(argv, ",") }))
   local body = r.ok and r.stdout:match("^(pid=%d+:.*:mac=%x+)%s*$")
   if not body then
-    error("postman failed: the OSC 7577 report failed: " .. tostring(r.stderr ~= "" and r.stderr or r.stdout), 0)
+    error("postman failed: its OSC 7577 report failed: " .. tostring(r.stderr ~= "" and r.stderr or r.stdout), 0)
   end
   io.stdout:write("\27]7577;", body, "\27\\")
   io.stdout:flush()

@@ -15,7 +15,7 @@ function lib.args(allowed)
   for key in pairs(rex.args) do
     local known = false
     for _, k in ipairs(allowed) do known = known or k == key end
-    lib.need(known, "unknown argument " .. tostring(key) .. "=; this script takes " .. table.concat(allowed, "=, ") .. "=")
+    lib.need(known, "unknown argument " .. tostring(key) .. "=. This script takes " .. table.concat(allowed, "=, ") .. "=")
   end
   return rex.args
 end
@@ -144,13 +144,13 @@ function lib.locate(session, block, paths)
     -- won't open.
     if dir.status == "not_dir" then
       local file = io.open(dir.path)
-      if not file then error("file " .. path .. ": missing", 0) end
+      if not file then error("file " .. path .. " doesn't exist", 0) end
       file:close()
     elseif dir.status ~= "ok" then
       error("file " .. path .. ": " .. dir.status, 0)
     end
     -- The message is one line.
-    lib.need(not dir.path:find("[\r\n]"), "file " .. path .. ": a name with a line break can't go in a message")
+    lib.need(not dir.path:find("[\r\n]"), "file " .. path .. ": a path with a line break can't go in a message")
     found[#found + 1] = dir.path
   end
   return found
@@ -172,8 +172,8 @@ function lib.inbox(root, block, id, files)
   local landed, names = {}, {}
   for _, file in ipairs(files) do
     local name = file:match("([^/]+)/*$")
-    if not name then error("file " .. file .. ": can't send the root folder", 0) end
-    if names[name] then error("two files are named " .. name .. "; send them separately", 0) end
+    if not name then error("file " .. file .. " is the root folder, which can't be sent", 0) end
+    if names[name] then error("two files are named " .. name .. ". Send them in separate messages", 0) end
     names[name] = true
     landed[#landed + 1] = folder .. "/" .. name
   end
@@ -208,7 +208,7 @@ function lib.header(from_session, from_block, cross, id)
   assert(name ~= "", "can't read this machine's hostname")
   local host = assert(lib.call("server.status", {}).host_id, "Rex didn't report this host's host_id")
   return "[from " .. from .. " on " .. name .. " (Rex host " .. host .. ") · msg " .. id .. ", who can't see this screen."
-    .. " To reply, run this with your rex-teams skill's path and your rex hosts label for that host filled in: "
+    .. " To reply, fill in your rex-teams skill's path and your rex hosts label for that host, then run: "
     .. lib.send_command(from_block, "<reply>", "<label>", "<rex-teams skill>/scripts/send.lua") .. "] "
 end
 

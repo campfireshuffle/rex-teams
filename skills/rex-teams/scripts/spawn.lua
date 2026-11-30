@@ -22,13 +22,13 @@ local mine = io.open(depth_file(me))
 if mine then
   local allowed = tonumber(mine:read("*l"))
   mine:close()
-  assert(allowed > 0, "your parent didn't allow you to start subagents; do the task yourself or report blocked")
+  assert(allowed > 0, "your parent didn't allow you to start subagents. Do the task yourself, or report blocked")
   depth = math.min(depth, allowed - 1)
 end
 
 -- Resolve cwd the way a program in this terminal would, so . and ~ work.
 local dir = lib.call("block.method", { session_id = session, block_id = me, method = "list_dir", args = { path = tostring(a.cwd), limit = 1 } })
-assert(dir.status == "ok", tostring(a.cwd) .. " isn't a folder")
+assert(dir.status == "ok", "cwd " .. tostring(a.cwd) .. " isn't a folder")
 local worktree = lib.worktree(dir.path)
 
 -- Every parent shares the folder, so the id keeps two subagents with the

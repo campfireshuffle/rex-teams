@@ -598,7 +598,7 @@ trial("the one failure rule: a message held 10 minutes past due is dropped, its 
   run_to(1795671000 + P.deadline - 1)
   assert(#me.puts == 0 and #queued() == 2, texts(me.puts))
   run_to(1795671000 + P.deadline + P.poll)
-  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-aaaa to Reviewer can't be delivered: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial tcp: timeout. It isn't sent again. It said: first", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-aaaa to Reviewer can't be delivered: Rex couldn't reach it for 10 minutes after it was due: rex.server: dial tcp: timeout. It won't be sent again. It said: first", 1, true), texts(me.puts))
   assert(not read_msg("1795671000-aaaa") and read_msg("1795671300-bbbb"), table.concat(queued(), " "))
   -- The one behind it is due later, so it waits its own 10 minutes.
   r.script = { "up" }
@@ -624,7 +624,7 @@ trial("the one failure rule's notice names the deadline it used", function()
   start()
   run_to(S.t + 120 + P.poll)
   P.deadline = deadline
-  assert(#me.puts == 1 and me.puts[1].text:find("within 2 minutes of it being due", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("for 2 minutes after it was due", 1, true), texts(me.puts))
 end)
 trial("a notice is one line, though Rex's error spans several", function()
   receiver("block:to")
@@ -637,7 +637,7 @@ trial("a notice is one line, though Rex's error spans several", function()
   start()
   run_to(S.t + P.poll)
   fake.type = real_fake.type
-  assert(#me.puts == 1 and me.puts[1].text:find("may not have arrived: rex: block.event failed lib.lua:57: timed out. It isn't sent again. It said: hi", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("may not have arrived: rex: block.event failed lib.lua:57: timed out. It won't be sent again. It said: hi", 1, true), texts(me.puts))
   assert(not me.puts[1].text:find("[\r\n]"), texts(me.puts))
 end)
 trial("a message dropped at its deadline was never pasted, and its notice keeps Rex's error on one line", function()
@@ -651,7 +651,7 @@ trial("a message dropped at its deadline was never pasted, and its notice keeps 
   start()
   run_to(S.t + P.deadline + P.poll)
   assert(#r.puts == 0 and #queued() == 0, texts(r.puts))
-  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it within 10 minutes of it being due: rex.server: dial failed lib.lua:57: timed out", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it for 10 minutes after it was due: rex.server: dial failed lib.lua:57: timed out", 1, true), texts(me.puts))
   assert(not me.puts[1].text:find("may not have arrived", 1, true) and not me.puts[1].text:find("[\r\n]"), texts(me.puts))
 end)
 trial("the one failure rule drops only a recurring alarm's tick: the next tick goes out", function()
@@ -662,7 +662,7 @@ trial("the one failure rule drops only a recurring alarm's tick: the next tick g
   run_to(1795671900 + P.deadline - 1)
   assert(#me.puts == 0, texts(me.puts))
   run_to(1795671900 + P.deadline + P.poll)
-  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it within 10 minutes", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("can't be delivered: Rex couldn't reach it for 10 minutes", 1, true), texts(me.puts))
   local m = read_msg("1795671000-abcd")
   assert(m and m.k == 1 and not m.pasted_at, "the alarm was dropped whole")
   r.script = { "up" }
@@ -709,7 +709,7 @@ trial("a file that isn't JSON stops delivery with one clear line until it's dele
   local file = root .. "/outbox/1795671000-badd.json"
   local said = 0
   for _, line in ipairs(S.printed) do
-    if line:find("postman: " .. file .. " isn't a message", 1, true) and line:find("; delete it$") then said = said + 1 end
+    if line:find("postman: " .. file .. " isn't a message", 1, true) and line:find("%. Delete it$") then said = said + 1 end
   end
   assert(said == 1 and #r.puts == 0, table.concat(S.printed, " | "))
   os.remove(file)
@@ -734,7 +734,7 @@ trial("a postman that stops during a paste: the next one never pastes again, and
   start()
   run_to(S.t + 30)
   assert(#r.puts == 1, "pasted " .. #r.puts .. " times")
-  assert(texts(me.puts):find("Message 1795671000-abcd to Reviewer may not have arrived: the postman stopped between its paste and its Enter. It isn't sent again. It said: hi", 1, true), texts(me.puts))
+  assert(texts(me.puts):find("Message 1795671000-abcd to Reviewer may not have arrived: the postman stopped between its paste and its Enter. It won't be sent again. It said: hi", 1, true), texts(me.puts))
   assert(#queued() == 0)
 end)
 trial("a failed paste or Enter is reported to its sender once, and never pasted again", function()
@@ -754,7 +754,7 @@ trial("a failed paste or Enter is reported to its sender once, and never pasted 
     run_to(S.t + 60)
     fake[fail] = real_fake[fail]
     assert(#r.puts == 1, fail .. ": pasted " .. #r.puts .. " times")
-    assert(texts(me.puts) == "[rex-teams postman · msg " .. me.puts[1].text:match("msg (%S+)%]") .. "] Message 1795671000-abcd to Reviewer may not have arrived: rex: block.event timed out. It isn't sent again. It said: hi", texts(me.puts))
+    assert(texts(me.puts) == "[rex-teams postman · msg " .. me.puts[1].text:match("msg (%S+)%]") .. "] Message 1795671000-abcd to Reviewer may not have arrived: rex: block.event timed out. It won't be sent again. It said: hi", texts(me.puts))
     assert(#queued() == 0, fail .. ": still queued: " .. table.concat(queued(), " "))
   end
 end)
@@ -772,7 +772,7 @@ trial("files for another host are copied once, and a failed copy is never pasted
   start()
   run_to(S.t + 30)
   assert(#r.puts == 0, "pasted after a failed copy")
-  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-abcd to Reviewer wasn't sent: rex cp failed. It said: hi", 1, true), texts(me.puts))
+  assert(#me.puts == 1 and me.puts[1].text:find("Message 1795671000-abcd to Reviewer wasn't sent, because its files couldn't be copied: rex cp failed. It said: hi", 1, true), texts(me.puts))
   assert(#queued() == 0)
 end)
 trial("the receiver is checked once, before its files are copied: unreachable holds it with no copy", function()
@@ -1197,11 +1197,11 @@ trial("ensure returns when an older postman wins", function()
   assert(S.sleeps == 2, S.sleeps .. " sleeps")
 end)
 trial("a postman that fails to start is an error naming its block, which stays open", function()
-  fails("the postman didn't start. See why with: rex capture -s s:home -b block:new", function() ensure("fails") end)
+  fails("the postman didn't start, so nothing was queued. See why with: rex capture -s s:home -b block:new", function() ensure("fails") end)
   assert(#S.closed == 0, "the failed postman's block was closed")
 end)
 trial("a postman that doesn't run within 5s is an error naming its block", function()
-  fails("the postman didn't start within 5s. See why with: rex capture -s s:home -b block:new", function() ensure("hangs") end)
+  fails("the postman didn't start within 5s, so nothing was queued. See why with: rex capture -s s:home -b block:new", function() ensure("hangs") end)
   -- The limit is the time waited, not the number of checks.
   assert(math.abs(S.slept - 5) < 1e-6, "waited " .. S.slept .. " seconds")
 end)
@@ -1231,7 +1231,7 @@ trial("a postman that fails before it reports never counts: the send raises and 
   end
   S.env.REX_BLOCK = "block:me"
   lib.attach("s:home")
-  fails("the postman didn't start. See why with: rex capture -s s:home -b block:new", function() mail.post({ to = "block:to", text = "lost?" }) end)
+  fails("the postman didn't start, so nothing was queued. See why with: rex capture -s s:home -b block:new", function() mail.post({ to = "block:to", text = "lost?" }) end)
   assert(#queued() == 0, "queued: " .. table.concat(queued(), " "))
   assert(not locked(), "the lock is still held")
 end)
@@ -1499,7 +1499,7 @@ trial("D1 a receiver down past 10 minutes: its sender hears once, quoting the te
   start()
   local id = post({ to = "block:to", text = "ship it" })
   run_to(S.t + 700)
-  assert(#me.puts == 1 and me.puts[1].text:find("Message " .. id .. " to Reviewer can't be delivered: Rex couldn't reach it within 10 minutes", 1, true)
+  assert(#me.puts == 1 and me.puts[1].text:find("Message " .. id .. " to Reviewer can't be delivered: Rex couldn't reach it for 10 minutes", 1, true)
     and me.puts[1].text:find("It said: ship it$"), texts(me.puts))
   assert(#queued() == 0 and #r.puts == 0)
   r.script = { "up" }

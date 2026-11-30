@@ -169,9 +169,9 @@ trial("the address is resolved once, at post", function()
 end)
 for _, row in ipairs({
   { "two lines", { to = "Helper", text = "a\nb" }, "the message must be one line" },
-  { "an empty message", { to = "Helper", text = "" }, "the message is empty; say something" },
-  { "a blank message", { to = "Helper", text = "   " }, "the message is empty; say something" },
-  { "a blank address", { to = "  ", text = "hi" }, "say who the message is for" },
+  { "an empty message", { to = "Helper", text = "" }, "the message is empty" },
+  { "a blank message", { to = "Helper", text = "   " }, "the message is empty" },
+  { "a blank address", { to = "  ", text = "hi" }, "block= is empty. Say who the message is for" },
   { "an unknown block", { to = "Nobody", text = "hi" }, "block Nobody: not found" },
   { "an unknown host", { to = "Builder", host = "nope", text = "hi" }, 'no host named "nope"' },
   { "a missing file", { to = "Helper", text = "hi", files = { "a.md", "gone.md" } }, "file gone.md: missing" },
@@ -240,7 +240,7 @@ trial("list reads the queue oldest first, filters by receiver, and skips a file 
   -- A file that isn't JSON was edited by hand: one clear error names it.
   lib.write(root .. "/outbox/100-aaaa.json", "nope")
   local ok, err = pcall(here)
-  assert(not ok and err:find("^" .. (root .. "/outbox/100-aaaa.json"):gsub("%p", "%%%0") .. " isn't a message .*; delete it$"), tostring(err))
+  assert(not ok and err:find("^" .. (root .. "/outbox/100-aaaa.json"):gsub("%p", "%%%0") .. " isn't a message .*%. Delete it$"), tostring(err))
 end)
 trial("notices to one sender in one second are listed in the order they were written", function()
   os.execute("mkdir -p " .. quote(root .. "/outbox"))

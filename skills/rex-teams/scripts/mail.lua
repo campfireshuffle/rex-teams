@@ -67,7 +67,7 @@ function mail.list(filter)
       f:close()
       local ok, msg = pcall(rex.json.decode, text)
       if not ok or type(msg) ~= "table" then
-        error(mail.file(id) .. " isn't a message" .. (ok and "" or " (" .. tostring(msg) .. ")") .. "; delete it", 0)
+        error(mail.file(id) .. " isn't a message" .. (ok and "" or " (" .. tostring(msg) .. ")") .. ". Delete it", 0)
       end
       if not filter or (msg.to.block == filter.block and msg.to.host == filter.host) then out[#out + 1] = msg end
     end
@@ -106,16 +106,16 @@ end
 function mail.post(o)
   local need = lib.need
   local text = o.text
-  need(text:find("%S"), "the message is empty; say something")
+  need(text:find("%S"), "the message is empty")
   -- A newline would submit half the message.
-  need(not text:find("[\r\n]"), "the message must be one line; put longer text in a file and attach it with file=")
+  need(not text:find("[\r\n]"), "the message must be one line. Put longer text in a file and attach it with file=")
   local to = o.to
   -- Rex resolves an empty query to some terminal.
-  need(to:match("%S"), "say who the message is for")
+  need(to:match("%S"), "block= is empty. Say who the message is for")
   local host = o.host
   local files = type(o.files) == "table" and o.files or { o.files }
   for _, file in ipairs(files) do
-    need(type(file) == "string" and file ~= "", "file must be a path or a list of paths")
+    need(type(file) == "string" and file ~= "", "file= must be a path or a list of paths")
   end
 
   local session, block = lib.target(host, to)
@@ -126,7 +126,7 @@ function mail.post(o)
   local name = lib.name(session, block, host)
 
   if #paths > 0 and host then
-    need(not lib.windows, "file= to another host doesn't work from Windows yet")
+    need(not lib.windows, "Windows can't send file= to another host yet")
     local landed, folder = lib.inbox(lib.root_on(host, session, block), block, id, paths)
     text = text .. " [files: " .. table.concat(landed, ", ") .. "; you can remove " .. folder .. " once you've read them]"
   elseif #paths > 0 then

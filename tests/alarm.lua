@@ -127,7 +127,7 @@ trial("an alarm for another agent has the normal header", function()
   assert(S.printed[1]:find(" for Marketer; you'll hear back only if it can't be delivered. Cancel it with: rm ", 1, true), S.printed[1])
 end)
 trial("a missing message, or one with a newline, is refused before anything exists", function()
-  fails("message is required", function() set({ ["in"] = 5 }) end)
+  fails("message= is required", function() set({ ["in"] = 5 }) end)
   fails("the message must be one line", function() set({ ["in"] = 5, message = "a\nb" }) end)
   fails("the message is empty", function() set({ ["in"] = 5, message = "" }) end)
 end)
@@ -140,8 +140,8 @@ trial("a bad interval is refused before anything exists", function()
     -- A plain sentence, without the script's file and line.
     assert(not tostring(err):find("%.lua:%d"), err)
   end
-  fails("in must be a positive number of seconds", function() set({ ["in"] = "soon", message = "x" }) end)
-  fails("every must be a positive number of seconds", function() set({ every = -1, message = "x" }) end)
+  fails("in= must be a positive number of seconds", function() set({ ["in"] = "soon", message = "x" }) end)
+  fails("every= must be a positive number of seconds", function() set({ every = -1, message = "x" }) end)
 end)
 trial("host=, session= or a misspelt key is refused, naming it and the keys alarm.lua takes", function()
   for _, args in ipairs({ { host = "nosuchhost", ["in"] = 3600, message = "x", block = "Marketer" },
@@ -150,13 +150,13 @@ trial("host=, session= or a misspelt key is refused, naming it and the keys alar
     local key = args.host and "host" or args.session and "session" or "evry"
     local ok, err = pcall(set, args)
     assert(not ok and #queued() == 0 and #S.calls == 0 and #S.printed == 0, "alarm.lua took " .. key .. "=")
-    assert(tostring(err) == "unknown argument " .. key .. "=; this script takes in=, every=, message=, block=, list=", tostring(err))
+    assert(tostring(err) == "unknown argument " .. key .. "=. This script takes in=, every=, message=, block=, list=", tostring(err))
   end
 end)
 -- Timers round to whole seconds, so a shorter interval can lose a tick.
 trial("every= is at least 10 seconds; in= takes any positive number", function()
-  fails("every must be at least 10 seconds", function() set({ every = 1, message = "fast" }) end)
-  fails("every must be at least 10 seconds", function() set({ every = 9.9, message = "fast" }) end)
+  fails("every= must be at least 10 seconds", function() set({ every = 1, message = "fast" }) end)
+  fails("every= must be at least 10 seconds", function() set({ every = 9.9, message = "fast" }) end)
   assert(#S.calls == 0, "a refused alarm called Rex")
   set({ every = 10, message = "tick" })
   assert(queued()[1].every == 10)

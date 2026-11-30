@@ -217,7 +217,7 @@ check("a cross-host header names this host and asks for the receiver's label", f
   assert(run("send.lua", { host = "ws", block = "cccccc", message = "hi" }))
   local msg = deliver()
   local text = assert(pasted[1]).text
-  local want = "[from Chief on mac-host (Rex host id-mac) · msg " .. msg.id .. ", who can't see this screen. To reply, run this with your rex-teams skill's path and your rex hosts label for that host filled in:"
+  local want = "[from Chief on mac-host (Rex host id-mac) · msg " .. msg.id .. ", who can't see this screen. To reply, fill in your rex-teams skill's path and your rex hosts label for that host, then run:"
     .. " rex do <rex-teams skill>/scripts/send.lua host='<label>' block='block:me-000000-aaaaaa' message='<reply>'] hi"
   assert(text == want, text)
 end)
@@ -310,7 +310,7 @@ local function refused(script, args, key, takes)
   local before = queued()
   local ok, err = run(script, args)
   assert(not ok, script .. " took " .. key .. "=")
-  assert(tostring(err) == "unknown argument " .. key .. "=; this script takes " .. takes, tostring(err))
+  assert(tostring(err) == "unknown argument " .. key .. "=. This script takes " .. takes, tostring(err))
   assert(#calls == 0 and #printed == 0 and #pasted == 0, table.concat(calls, ", "))
   assert(queued() == before, "a refused send was queued")
 end

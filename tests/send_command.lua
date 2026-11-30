@@ -97,7 +97,7 @@ check("a host label and a cross-host reply run as written once filled in", funct
   end
   rex = { call = function() return { host_id = "id-mac" } end, exec = function() return { ok = true, stdout = "box\n" } end }
   local header = lib.header("session:test", "block:b1", true, "1-abcd")
-  local reply = assert(header:match("your rex hosts label for that host filled in: (.*)%] $"), header)
+  local reply = assert(header:match("your rex hosts label for that host, then run: (.*)%] $"), header)
   local filled = reply:gsub("<rex%-teams skill>/scripts/send%.lua", function() return lib.quote(lib.dir .. "send.lua") end)
     :gsub("<label>", "ws 1")
   arrives(filled, "<reply>", "ws 1")
