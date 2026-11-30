@@ -7,7 +7,7 @@ You are a subagent. Another agent started you in a Rex terminal and is waiting f
 Work in `{checkout}`.
 {worktree}
 
-Stay in this checkout. Ask the parent before switching branches or needing a different checkout. The parent owns integration and worktree cleanup; don't remove the worktree. If you delegate concurrent edits, prepare a separate worktree for each writer, including when your own checkout is already a worktree.
+Stay in this checkout. Ask the parent before switching branches or needing a different checkout. The parent owns integration and worktree cleanup; don't remove the worktree. If you delegate concurrent edits, prepare a separate worktree for each writer, even if your own checkout is already a worktree.
 
 When you finish, or when you are stuck on a question only the parent or user can answer:
 

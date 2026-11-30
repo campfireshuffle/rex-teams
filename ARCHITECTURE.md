@@ -1,6 +1,6 @@
 # Architecture
 
-rex-teams is a few Lua scripts that Rex runs with `rex do`. Agents message each other by typing into each other's terminals. A message is queued as a file, and one postman per Rex host types it in: it pastes the message and presses Enter, busy receiver or not. Nothing reads the screen, so a half-written prompt or a dialog gets the message too (#41, #40).
+rex-teams is a few Lua scripts that Rex runs with `rex do`. Agents message each other by typing into each other's terminals. A message is queued as a file, and one postman per Rex host types it in. It pastes the message and presses Enter, busy receiver or not. Nothing reads the screen, so a half-written prompt or a dialog gets the message too (#41, #40).
 
 Three ideas cover it:
 
@@ -104,11 +104,11 @@ Everything rex-teams keeps is in one root, which `lib.root` decides and every pa
 | `inbox/<block>/<id>/` | Files that arrived from another host. | the receiver, once it has read them; the collector, 10 minutes after the block is gone |
 | `depth/<block>` | How many levels of subagents a subagent may start. | the collector, 10 minutes after the block is gone |
 | `tasks/<task>/` | A subagent's prompt, report, close command and block ID. | the collector, 7 days after its block is gone |
-| `postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so senders racing to start one start just one. A lock left by a crashed sender is broken once it's stale. | `ensure`, once the new postman is live, or on failure |
+| `postman.lock/` | Held by `ensure` only while it checks for a postman and starts one, so two senders racing to start one start just one. A crashed sender's lock is broken after 30 s. | `ensure`, once the new postman is live, or on failure |
 
-**The collector**, `postman.tidy`, runs when a postman goes live and then hourly from its beat. It's mark and sweep over one table, `M.rows`: each row is a folder, its grace and the owner of each entry, a block or a queued message. An entry whose owner Rex no longer has, or that's no longer in the outbox, goes once it's older than the grace, so one written just before its block or message exists stays. A kind of file is one more row; nothing else cleans up orphans. It reads ages with `find`, so it doesn't sweep on Windows yet.
+**The collector**, `postman.tidy`, runs when a postman goes live and then hourly from its beat. It's mark and sweep over one table, `M.rows`. Each row names a folder, a grace period, and what owns each entry in it: a block or a queued message. An entry is removed once its owner is gone (Rex no longer has the block, or the message left the outbox) and the entry is older than the grace. The grace spares an entry written just before its owner exists. A new kind of file is one more row; nothing else cleans up orphans. It reads ages with `find`, so it doesn't sweep on Windows yet.
 
-**The `rex-teams` session** holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: each collection first closes every block in the `rex-teams` sessions that isn't running `rex` (dead postmen, losers and shells a restart brought back). A postman runs `rex` before it takes its label, so one that's starting stays.
+**The `rex-teams` session** holds the postman's detached block. Rex is the record of who the postman is: the oldest live block labelled `rex-teams postman` (one running `rex`) in any session labelled `rex-teams`. A postman takes that label only once it has reported its restart command, so `ensure` never counts a half-started one. `ensure` starts one if there's none, and a newer one quits at start. Right after a Rex restart, two can rarely overlap. The session belongs to rex-teams alone: each collection first closes every block in the `rex-teams` sessions that isn't running `rex` (dead postmen, postmen that lost the race, and shells a restart brought back). A postman runs `rex` before it takes its label, so one that's starting stays.
 
 ## Rex APIs each part relies on
 

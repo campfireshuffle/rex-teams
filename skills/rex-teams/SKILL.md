@@ -8,7 +8,7 @@ description: Work with other agents inside Rex. Start Claude, Codex, Pi, or othe
 - **Subagents** are agents you start for a task, in `↳` tabs next to yours. They report back, and you close them.
 - **Teammates** are agents the user set up, in the other labeled tabs and panes of your session. They stay open.
 
-The scripts are Lua files that Rex runs with `rex do`, so they work wherever Rex does. Arguments are `key=value` pairs. Messages go through `send.lua`. It queues one line and returns. A postman then types it into the other agent's terminal at once, even mid-turn, so nobody polls. Messages to other agents start with a header naming the sender, the message id, and the exact command for replying.
+The scripts are Lua files that Rex runs with `rex do`, so they work wherever Rex does. Arguments are `key=value` pairs. Messages go through `send.lua`. It queues one line and returns. A postman then types it into the other agent's terminal at once, even mid-turn, so nobody polls. Each message starts with a header that names the sender and the message id, and gives the exact command for replying.
 
 Don't rename the Rex session or your tab, even when Rex asks you to name your session. They belong to the user, and tab labels are how agents find each other.
 
@@ -27,7 +27,7 @@ Don't rename the Rex session or your tab, even when Rex asks you to name your se
 
    It opens a background tab labeled `↳ <name>` next to yours, adds rules for reporting back, and prints the task folder and a ready-made `send.lua` command. Nested subagents keep a single `↳`, indented four more spaces per generation. An invisible zero-width marker preserves leading spaces in Rex.
 
-   A linked Git worktree adds ` (w)` to the tab label. The branch and path appear in the launch output and `team.lua`, not the tab. The marker reflects the checkout at launch, not exclusive ownership. Git inspection runs on the machine running the scripts; use them on the same host as the checkout.
+   A linked Git worktree adds ` (w)` to the tab label. The branch and path appear in the launch output and `team.lua`, not the tab. The marker shows the checkout at launch; it doesn't mean the subagent owns it. Git runs where the scripts run, so run them on the checkout's host.
 
    Run spawns one at a time, not in the background. The agents still work in parallel, and sequential spawns keep their tabs in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you.
@@ -40,9 +40,9 @@ By default a subagent can't start subagents. Pass `depth=N` only when the user's
 
 ### Worktrees
 
-- If a child will edit code while you or another agent may edit the same checkout, create a separate Git worktree for the child **before** spawning. Use its path as `cwd`. Different files still share a branch and index, so they aren't enough isolation.
+- If a child will edit code while you or another agent may edit the same checkout, create a separate Git worktree for the child **before** spawning. Use its path as `cwd`. Editing different files isn't enough: they still share a branch and an index.
 - Read-only research and reviews can share a checkout. A lone writer can use the existing checkout unless the task needs isolation. Follow an explicit user preference.
-- Worktrees start from committed refs. If the child needs your uncommitted changes, ask how to provide that baseline; don't silently stash, commit, or copy them.
+- Worktrees start from committed refs. If the child needs your uncommitted changes, ask how to hand them over. Don't stash, commit or copy them without saying so.
 - You own creation, assignment, integration, and cleanup. Never reuse another writer's worktree. Nested agents follow the same rule; inheriting a worktree doesn't make it exclusive.
 
 ### Several at once
@@ -57,9 +57,9 @@ It points to `result.md`, whose first line is `STATUS: completed`, `failed`, or 
 - `blocked`: answer with the reply command from the header, or ask the user.
 - `failed`: tell the user. Leave the tab open.
 
-Closing a tab does not remove its worktree. Preserve it until changes are reviewed and integrated; never force-remove dirty work. Keep the worktree if spawning fails, too.
+Closing a tab doesn't remove its worktree. Keep the worktree until its changes are reviewed and integrated, and keep it if spawning fails. Never force-remove uncommitted work.
 
-Before your final report, review the worktrees you created: propose removing any that are no longer needed, and list those you're retaining and why.
+Before your final report, review the worktrees you created. Propose removing the ones you no longer need, and list the ones you're keeping and why.
 
 ### Follow up
 
@@ -73,7 +73,7 @@ If you closed it, find the saved conversation that starts with its kickoff, `You
 rex do <skill>/scripts/spawn.lua name=<short-name> cwd=<dir> task=<follow-up file> command="<resume command>"
 ```
 
-Use the retained worktree as `cwd` when resuming work that needs its changes. This resumes the conversation in a new tab with a fresh report path. The new reporting instructions replace the old ones. When it reports, close the tab with the command in the new task folder's `close.md`.
+Use the kept worktree as `cwd` when resuming work that needs its changes. This resumes the conversation in a new tab with a fresh report path. The new reporting instructions replace the old ones. When it reports, close the tab with the command in the new task folder's `close.md`.
 
 ## Teammates
 
@@ -91,7 +91,9 @@ A tab with one pane goes by its tab label. In a split tab, each pane goes by its
 
 To reply to a message, run the command in its header.
 
-`send.lua` prints `queued message <id> for <name>; you'll hear back only if it can't be delivered` and returns; don't wait or check. The postman types it in at once, busy receiver or not, and its CLI decides when to act on it. The postman waits only while Rex can't reach the receiver's host, or for an alarm's time. If the receiver's pane is gone or its program has exited, its files can't be copied, the paste or Enter failed or may not have finished, or it can't be delivered for 10 minutes because Rex can't reach the receiver, you get one message from `rex-teams postman` saying why and quoting your message's text; a failed message isn't sent again.
+`send.lua` prints `queued message <id> for <name>; you'll hear back only if it can't be delivered` and returns; don't wait or check. The postman types it in at once, busy receiver or not, and the receiver's CLI decides when to act on it. The postman waits only while Rex can't reach the receiver's host, or until an alarm's time.
+
+If the message can't go, you get one message from `rex-teams postman` that says why and quotes your text, and yours won't be sent again. That happens when the receiver's pane is gone or its program has exited, its files can't be copied, the paste or Enter failed or may not have finished, or Rex can't reach the receiver for 10 minutes.
 
 These commands are quoted for POSIX shells. Write your text inside the single quotes, and write a `'` in it as `'\''` (`''` in PowerShell).
 
@@ -106,7 +108,7 @@ Add `host=LABEL`, a label from `rex hosts`, to reach agents on another Rex host.
 
 A message from another host names its Rex host id. To reply, fill in your own `send.lua` path and your label for that host; `rex hosts --json` lists each label with its host id. If the host isn't there, your Rex can't reach it: tell the user instead of retrying.
 
-Short IDs that look like a number with an exponent (e.g. `77e564`) get mangled by `rex do` (issue #38). Use the full ID, or `--args '{"block":"77e564","message":"..."}'`.
+Short IDs that look like a number with an exponent, such as `77e564`, get mangled by `rex do` (#38). Use the full ID, or `--args '{"block":"77e564","message":"..."}'`.
 
 `file=PATH` attaches a file or folder; for several, use `--args '{"block":"…","message":"…","file":["a","b"]}'`. On the same host the message lists their paths. Across hosts they're copied to the receiver's `~/.local/state/rex-teams/inbox/<block>/<id>/` first, and the message names that folder, which the receiver can remove once it has read them. Receivers remove only that message folder, not `inbox/<block>/`. A Windows sender can't send files to another host yet.
 
@@ -116,7 +118,7 @@ Short IDs that look like a number with an exponent (e.g. `77e564`) get mangled b
 rex do <skill>/scripts/alarm.lua in=1200 message="Check in on the Marketer agent"
 ```
 
-Use `in=SECONDS` once or `every=SECONDS` to repeat. The target defaults to you; pass `block=` to target another agent. Alarms work on this host only, so `host=` is refused, like any argument a script doesn't take. An alarm is a queued message, so it's typed in at its time like any other. `in=` is any positive number of seconds; `every=` is at least 10. A due tick goes out however late; ticks that pile up (Rex down, the machine asleep) collapse into the latest one. The schedule doesn't drift. Then **end your turn**.
+Use `in=SECONDS` once or `every=SECONDS` to repeat. The target defaults to you; pass `block=` to target another agent. Alarms work on this host only, so `alarm.lua` refuses `host=`, as scripts refuse any argument they don't take. An alarm is a queued message, so it's typed in at its time like any other. `in=` is any positive number of seconds; `every=` is at least 10. A due tick goes out however late; ticks that pile up (Rex down, the machine asleep) collapse into the latest one. The schedule doesn't drift. Then **end your turn**.
 
 Keep the message to a short note to yourself, since you'll still have the conversation. Give a recurring alarm a stop condition, such as "check CI, and cancel this alarm once it's green".
 
