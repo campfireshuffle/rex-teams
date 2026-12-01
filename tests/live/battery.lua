@@ -12,16 +12,30 @@
 -- or it can't close the postman it started.
 --
 -- It tests the postman in this checkout, so it refuses to start while
--- another postman is live (a live block labelled "rex-teams postman" in the
--- rex-teams session): stop that one first.
+-- another postman is live (a connected Rex client labelled "rex-teams
+-- postman"): stop that one first.
 local repo = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])") .. "../../"
 local scripts = repo .. "skills/rex-teams/scripts/"
 local a = rex.args
 local T = "com.superlogical.terminal"
 local quiet = " Test only: don't reply, and don't run anything."
 local lib = dofile(scripts .. "lib.lua")
-local live = dofile(scripts .. "postman.lua").live
-if live()[1] then error("another postman is live, " .. live()[1] .. ", so the battery wouldn't test this checkout's; stop it first", 0) end
+local P = dofile(scripts .. "postman.lua")
+if P.client() then error("another postman is live, " .. P.client() .. ", so the battery wouldn't test this checkout's; stop it first", 0) end
+-- The postman blocks running now: { session, block }.
+local function live()
+  local out = {}
+  for _, s in ipairs(lib.call("session.list", {}).sessions) do
+    if s.label == P.session then
+      lib.call("session.attach", { session_id = s.session_id })
+      for _, b in ipairs(lib.call("session.list_blocks", { session_id = s.session_id }).blocks) do
+        local p = rex.call("block.method", { session_id = s.session_id, block_id = b.block_id, method = "process", args = {} })
+        if p and not p.last_exit and p.foreground and p.foreground.name == "rex" then out[#out + 1] = { session = s.session_id, block = b.block_id } end
+      end
+    end
+  end
+  return out
+end
 
 local clis = {
   { name = "claude-code", cmd = { "claude" } },
@@ -102,7 +116,7 @@ end
 local function run(script, args)
   local r = rex.exec({ "rex", "do", scripts .. script, "--args", rex.json.encode(args) }, { env = { REX_BLOCK = sender }, timeout = 60 })
   if not (r and r.ok) then error(script .. " failed: " .. tostring(r and (r.stderr .. r.stdout))) end
-  local id = r.stdout:match("(%d+%-%a%a%a%a)")
+  local id = r.stdout:match("(%d+%-%a+)")
   return assert(id, r.stdout), r.stdout
 end
 local function send(block, text, host) return run("send.lua", { block = block, message = text .. quiet, host = host }) end
@@ -236,13 +250,9 @@ if not ok then print("battery stopped: " .. tostring(err)) end
 -- Clean up: the scratch sessions, and the postman this run started.
 call("session.destroy", { session_id = session })
 local unclosed
-for _, started in ipairs(live()) do
-  local closed, why = pcall(function()
-    local found = call("target.resolve", { queries = { started }, kinds = { "block" } }).results[1]
-    if found.status ~= "resolved" then error("Rex can't find it (" .. found.status .. ")", 0) end
-    call("session.attach", { session_id = found.target.session_id })
-    call("block.close", { session_id = found.target.session_id, block_id = found.target.block_id })
-  end)
+for _, b in ipairs(live()) do
+  local started = b.block
+  local closed, why = pcall(call, "block.close", { session_id = b.session, block_id = b.block })
   if closed then print("closed the postman this run started: " .. started)
   else
     unclosed = "couldn't close the postman this run started, " .. started .. ": " .. tostring(why)

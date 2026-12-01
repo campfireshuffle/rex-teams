@@ -124,6 +124,7 @@ rex.call = function(method, args)
     return { window_id = "window:child", block_ids = { "block:child" } }
   end
   if method == "session.move_window" then moves[#moves + 1] = args; return {} end
+  if method == "server.status" then return { host_id = "id-here" } end
   error("unexpected Rex call: " .. method)
 end
 local function window(id, label, block)
@@ -158,13 +159,11 @@ check("spawn marks linked worktree and prints branch/path", function()
   assert(output:find("worktree: " .. canonical, 1, true))
   assert(not output:find("task: fix-auth (w)", 1, true))
   assert(moves[#moves].before_window_id == "window:other")
-  local prompt = read(output:match("folder: ([^\n]+)") .. "/prompt.md")
-  assert(prompt:find("Work in `" .. linked .. "/nested folder`.", 1, true))
-  assert(prompt:find("Branch at launch: agents/fix-auth", 1, true))
-  assert(prompt:find("don't remove the worktree", 1, true))
-  assert(prompt:find("STATUS: completed", 1, true))
-  assert(prompt:find("You can't start subagents.", 1, true))
-  assert(not prompt:match("{%w+}"))
+  local kickoff = created[#created].layout.options.command[4]
+  assert(kickoff:find("Work in " .. linked .. "/nested folder, a linked worktree at " .. canonical .. " on branch agents/fix-auth at launch.", 1, true), kickoff)
+  assert(kickoff:find("You can't start subagents.", 1, true), kickoff)
+  assert(kickoff:find("STATUS: SUMMARY", 1, true), kickoff)
+  assert(read(lib.dir .. "report.md"):find("don't remove the worktree", 1, true))
 end)
 check("ordinary checkout spawn leaves tab and output uncluttered", function()
   local output = spawn(repo)
@@ -186,7 +185,6 @@ check("nested marked parents preserve indent and sibling ordering", function()
     window("window:sibling", marker .. "    ↳ sibling (w)", "block:sibling"),
     window("window:other", "Other", "block:other"),
   }
-  lib.write(lib.path("depth", "parent"), "1\n")
   spawn(linked)
   assert(created[#created].window_label == marker .. "    ↳ fix-auth (w)")
   assert(moves[#moves].before_window_id == "window:other")
@@ -203,7 +201,7 @@ check("team reads current branch and skips unavailable/nonterminal processes", f
   assert(output:find("worktree: " .. canonical, 1, true))
   assert(output:find("block='block:child'", 1, true))
   assert(output:find("Other", 1, true))
-  assert(lib.header("session:test", "block:child", false, "1-abcd"):find("fix-auth (w)", 1, true))
+  assert(lib.name("session:test", "block:child"):find("fix-auth (w)", 1, true))
 end)
 check("team does not use stale cwd from the launch label", function()
   processes["block:child"] = { foreground = { cwd = repo } }

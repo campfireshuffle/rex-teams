@@ -9,13 +9,15 @@ function lib.need(ok, why)
   return ok
 end
 
--- The script's arguments, after refusing any key but those in ALLOWED, so a
--- misspelt or unsupported one isn't quietly ignored.
-function lib.args(allowed)
+-- The script's arguments. USAGE is its one usage line, as
+-- "send.lua [host=HOST] block=BLOCK ..."; the keys in it are the ones the
+-- script takes. Any other key is refused, so a misspelt or unsupported one
+-- isn't quietly ignored.
+function lib.args(usage)
+  lib.usage = "usage: rex do <skill>/scripts/" .. usage
   for key in pairs(rex.args) do
-    local known = false
-    for _, k in ipairs(allowed) do known = known or k == key end
-    lib.need(known, "unknown argument " .. tostring(key) .. "=. This script takes " .. table.concat(allowed, "=, ") .. "=")
+    -- Rex's Lua has no %f, so the key follows a non-word character.
+    lib.need((" " .. usage):find("[^%w]" .. tostring(key):gsub("%p", "%%%0") .. "="), "unknown argument " .. tostring(key) .. "=. " .. lib.usage)
   end
   return rex.args
 end
@@ -50,13 +52,6 @@ function lib.mkdir(path)
   assert(assert(rex.exec(argv)).ok, "can't make " .. path)
 end
 
-function lib.read(path)
-  local f = assert(io.open(path))
-  local text = f:read("*a")
-  f:close()
-  return text
-end
-
 function lib.write(path, text)
   local f = assert(io.open(path, "w"))
   assert(f:write(text))
@@ -69,15 +64,83 @@ function lib.call(method, args, host)
   return assert((host and assert(rex.server(host)) or rex).call(method, args))
 end
 
--- The session and full ID of BLOCK on HOST. BLOCK is anything Rex accepts:
--- a full ID, a short ID or a label.
-function lib.target(host, block)
-  local r = lib.call("target.resolve", { queries = { block }, kinds = { "block" } }, host).results[1]
-  if r.status == "resolved" then return r.target.session_id, r.target.block_id end
-  local choices = {}
-  for _, c in ipairs(r.candidates or {}) do choices[#choices + 1] = c.block_id .. " (" .. c.label .. ", " .. c.where .. ")" end
-  error("block " .. block .. (#choices > 0 and " could be " .. table.concat(choices, ", ")
-    or ": " .. ((r.reason or "") ~= "" and r.reason or "not found")), 0)
+-- This host's Rex host ID.
+function lib.host_id()
+  return assert(lib.call("server.status", {}).host_id, "Rex didn't report this host's host_id")
+end
+
+-- The `rex hosts` label of HOST, a label or a host ID, or nil for this
+-- host: no HOST, or this host's own ID (decision 014 item 7).
+function lib.host(host)
+  if not host or not host:match("^%x+%-%x+%-%x+%-%x+%-%x+$") then return host end
+  if host == lib.host_id() then return end
+  -- rex.server reads the hosts `rex hosts` lists, so look the ID up there.
+  local r = assert(rex.exec({ "rex", "hosts", "--json" }, { timeout = 10 }))
+  lib.need(r.ok, "rex hosts failed: " .. tostring(r.stderr))
+  for _, h in ipairs(rex.json.decode(r.stdout).hosts or {}) do
+    if h.host.host_id == host then return h.host.label end
+  end
+  error("this Rex has no host with ID " .. host .. ". Add it with rex hosts add, then try again", 0)
+end
+
+-- The tabs of SESSION on HOST, attached, in order, each with its panes'
+-- blocks. Rex leaves windows out of a session with none, such as the
+-- postman's.
+function lib.tabs(session, host)
+  lib.attach(session, host)
+  local tabs = {}
+  for _, window in ipairs(lib.call("session.view", { session_id = session }, host).windows or {}) do
+    local blocks = {}
+    for _, layer in ipairs(window.layers) do
+      for _, block in ipairs(layer.blocks) do blocks[#blocks + 1] = block end
+    end
+    tabs[#tabs + 1] = { id = window.window_id, label = window.label, blocks = blocks }
+  end
+  return tabs
+end
+
+-- The session, attached, and full ID of the block NAME names on HOST
+-- (decision 014 item 6): a block ID, its last 6+ characters, or a name as team.lua shows
+-- it, a pane's label or a one-pane tab's label. Like team.lua, it looks
+-- first where team.lua looks for CALLER, a full block ID: in the caller's
+-- session with no HOST, or in every session on HOST. Only then does it look
+-- in this host's other sessions. An ambiguous name lists the choices; a
+-- split tab's label is refused.
+function lib.target(host, name, caller)
+  local r = lib.call("target.resolve", { queries = { name }, kinds = { "block", "window" } }, host).results[1]
+  local seen, found = {}, {}
+  for _, c in ipairs(r.status == "resolved" and { r.target } or r.candidates or {}) do
+    local block, split = c.block_id, nil
+    if c.kind == "window" then
+      for _, tab in ipairs(lib.tabs(c.session_id, host)) do
+        if tab.id == c.window_id then
+          if #tab.blocks == 1 then block = tab.blocks[1].block_id else split = #tab.blocks end
+        end
+      end
+    end
+    -- A one-pane tab and its pane are one choice.
+    if not seen[block or c.window_id] then
+      seen[block or c.window_id] = true
+      found[#found + 1] = { session = c.session_id, block = block, split = split,
+        text = (block or "the tab") .. " (" .. tostring(c.label) .. ", " .. tostring(c.where) .. ")" }
+    end
+  end
+  local near, choices, last = {}, {}, nil
+  local mine = #found > 1 and not host and caller and lib.target(nil, caller)
+  for _, f in ipairs(found) do
+    if f.session == mine then near[#near + 1] = f end
+  end
+  for _, f in ipairs(#near > 0 and near or found) do
+    last = f
+    choices[#choices + 1] = f.text
+  end
+  if #choices == 1 and last.block then
+    lib.attach(last.session, host)
+    return last.session, last.block
+  end
+  lib.need(#choices ~= 1, "block " .. name .. " is a tab with " .. tostring(last and last.split) .. " panes; name one of its panes. See their names with team.lua")
+  lib.need(#choices > 0, "block " .. name .. " not found. See the names with team.lua")
+  error("block " .. name .. " could be " .. table.concat(choices, ", "), 0)
 end
 
 -- Git runs on the machine running this script, like the task files.
@@ -95,12 +158,17 @@ function lib.worktree(cwd)
   }
 end
 
--- The agent running this script.
--- Rex sets REX_BLOCK in every terminal. A pane keeps its ID when its tab
--- moves to another session, so look its session up instead of trusting an
--- environment variable.
+-- The block of the agent running this script, as Rex set it in REX_BLOCK
+-- in its terminal.
+function lib.block()
+  return lib.need(env("REX_BLOCK"), "run this inside a Rex terminal")
+end
+
+-- The agent running this script: its session, attached, and full block ID. A pane
+-- keeps its ID when its tab moves to another session, so look its session
+-- up instead of trusting an environment variable.
 function lib.me()
-  return lib.target(nil, lib.need(env("REX_BLOCK"), "run this inside a Rex terminal"))
+  return lib.target(nil, lib.block())
 end
 
 -- A script must attach to a session before it can act on it.
@@ -112,16 +180,11 @@ end
 -- label in a split tab, and by its tab's label otherwise. Rex labels an
 -- unnamed pane "shell".
 function lib.blocks(session, host)
-  lib.attach(session, host)
   local out = {}
-  for _, window in ipairs(lib.call("session.view", { session_id = session }, host).windows) do
-    local blocks = {}
-    for _, layer in ipairs(window.layers) do
-      for _, block in ipairs(layer.blocks) do blocks[#blocks + 1] = block end
-    end
-    for _, block in ipairs(blocks) do
-      local pane = #blocks > 1 and block.label ~= "shell" and block.label
-      out[#out + 1] = { id = block.block_id, name = pane or window.label or "" }
+  for _, tab in ipairs(lib.tabs(session, host)) do
+    for _, block in ipairs(tab.blocks) do
+      local pane = #tab.blocks > 1 and block.label ~= "shell" and block.label
+      out[#out + 1] = { id = block.block_id, name = pane or tab.label or "" }
     end
   end
   return out
@@ -136,8 +199,8 @@ function lib.name(session, block, host)
 end
 
 -- The absolute paths of PATHS, read the way a program in BLOCK's terminal
--- would, so relative paths and ~ work. Each must exist. BLOCK is on this
--- host, so Lua can open the absolute path.
+-- would, so relative paths and ~ work. Each must exist. BLOCK is the
+-- sender's, on this host, so Lua can open the path.
 function lib.locate(session, block, paths)
   local found = {}
   for _, path in ipairs(paths) do
@@ -158,28 +221,13 @@ function lib.locate(session, block, paths)
   return found
 end
 
--- The root of BLOCK, in SESSION on another HOST, as an absolute path there.
--- Its environment can't be read from here, so it's the default root,
--- with ~ read the way BLOCK's terminal reads it. SESSION must be attached.
+-- The root of BLOCK, in SESSION on HOST, as an absolute path there: this
+-- host's lib.root, or on another host the default root, with ~ read the
+-- way BLOCK's terminal reads it. SESSION must be attached.
 function lib.root_on(host, session, block)
+  if not host then return lib.root end
   return lib.call("block.method", { session_id = session, block_id = block, method = "list_dir",
     args = { path = "~/.local/state/rex-teams", limit = 1 } }, host).path
-end
-
--- Where FILES, absolute paths here, land in BLOCK's inbox under ROOT, its
--- root on another host, for message ID: their paths there, and the folder
--- holding them. Raises if two share a name or one is the root folder.
-function lib.inbox(root, block, id, files)
-  local folder = root .. "/inbox/" .. block:gsub("^block:", "") .. "/" .. id
-  local landed, names = {}, {}
-  for _, file in ipairs(files) do
-    local name = file:match("([^/]+)/*$")
-    if not name then error("file " .. file .. " is the root folder, which can't be sent", 0) end
-    if names[name] then error("two files are named " .. name .. ". Send them in separate messages", 0) end
-    names[name] = true
-    landed[#landed + 1] = folder .. "/" .. name
-  end
-  return landed, folder
 end
 
 -- Single quotes keep every character literal in POSIX shells.
@@ -188,45 +236,43 @@ function lib.quote(s)
 end
 
 -- The command that sends a message to a terminal, for pasting into prompts.
--- HOST is the reader's `rex hosts` label for the terminal's host.
--- SCRIPT is send.lua's path as written in the command.
-function lib.send_command(block, message, host, script)
-  return "rex do " .. (script or lib.quote(lib.dir .. "send.lua")) .. (host and " host=" .. lib.quote(host) or "")
+-- Paths under home use ~ so they work on hosts with the same installation.
+local home = env("HOME")
+function lib.send_command(block, message, host)
+  local path = lib.dir .. "send.lua"
+  if home and path:sub(1, #home + 1) == home .. "/" then
+    path = "~/" .. lib.quote(path:sub(#home + 2))
+  else
+    path = lib.quote(path)
+  end
+  return "rex do " .. path .. (host and " host=" .. lib.quote(host) or "")
     .. " block=" .. lib.quote(block) .. " message=" .. lib.quote(message)
 end
 
--- The header of message ID, for another host when CROSS is true. It names
--- the message, so the receiver can tell messages apart. The sender can't
--- know send.lua's path or its own label on the receiver's host, so the
--- receiver fills them in.
-function lib.header(from_session, from_block, cross, id)
-  local from = lib.name(from_session, from_block)
-  if not cross then
-    return "[from " .. from .. " · msg " .. id .. ", who can't see this screen."
-      .. " Reply by running: " .. lib.send_command(from_block, "<reply>") .. "] "
-  end
-  local r = rex.exec({ "hostname" })
-  local name = r and r.ok and r.stdout:match("^%s*(.-)%s*$") or ""
-  assert(name ~= "", "can't read this machine's hostname")
-  local host = assert(lib.call("server.status", {}).host_id, "Rex didn't report this host's host_id")
-  return "[from " .. from .. " on " .. name .. " (Rex host " .. host .. ") · msg " .. id .. ", who can't see this screen."
-    .. " To reply, fill in your rex-teams skill's path and your rex hosts label for that host, then run: "
-    .. lib.send_command(from_block, "<reply>", "<label>", "<rex-teams skill>/scripts/send.lua") .. "] "
-end
-
--- A name for a message: the time and four random letters. Two posts in
--- one second can draw the same letters, so draw again while the outbox
--- holds that name, or the second would replace the first.
+-- A name for a message: the time and eight random letters. The sender
+-- makes it, so a retry carries the same name and the postman can tell the
+-- retry from a new message (decision 014).
 local seeded
 function lib.id()
-  if not seeded then math.randomseed(os.time() + os.clock() * 1e6) seeded = true end
-  while true do
-    local id = tostring(os.time()) .. "-"
-    for _ = 1, 4 do id = id .. string.char(math.random(97, 122)) end
-    local f = io.open(lib.path("outbox", id .. ".json"))
-    if not f then return id end
+  local f, bytes = io.open("/dev/urandom", "rb"), nil
+  if f then
+    bytes = f:read(8)
     f:close()
   end
+  if not seeded then math.randomseed(os.time() + os.clock() * 1e6) seeded = true end
+  local id = tostring(os.time()) .. "-"
+  for i = 1, 8 do
+    local n = bytes and bytes:byte(i) or math.random(0, 255)
+    id = id .. string.char(97 + n % 26)
+  end
+  return id
+end
+
+-- The time SECONDS from now, as an alarm's due time. os.time() rounds the
+-- true time down by up to 1 s, so it counts from the next whole second:
+-- never early, and this adds up to 1 s of lateness.
+function lib.from_now(seconds)
+  return os.time() + 1 + seconds
 end
 
 return lib

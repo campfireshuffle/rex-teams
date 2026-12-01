@@ -13,7 +13,7 @@ This is an unofficial community skill. Superlogical doesn't make it, so report b
 
 Rex already gives agents what this skill needs: tabs and terminal input. `rex-teams` adds habits on top. It tells a subagent how to report back, and it starts every message with the command for replying. Messages are typed into the other agent's terminal, so nobody polls.
 
-Messages are queued, and one postman per Rex host delivers them. rex-teams keeps everything in `~/.local/state/rex-teams` (`%LOCALAPPDATA%\rex-teams` on Windows), and the postman cleans up after closed panes. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
+One postman per Rex host delivers the messages. The scripts agents run hand it their requests over Rex and write no files, so they work inside an agent's sandbox. The postman is the only writer. It keeps everything in `~/.local/state/rex-teams` (`%LOCALAPPDATA%\rex-teams` on Windows) and cleans up after closed panes. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
 ## Install
 
@@ -61,10 +61,10 @@ Open agents in labeled tabs or panes, then talk to one:
 - A busy agent gets messages mid-turn. Its CLI decides what to do with them.
 - The postman runs in a session labelled `rex-teams`. Only the trust rule above brings it back after a Rex restart, and on Windows nothing does.
 - A subagent that crashes before reporting wakes nobody.
-- Messages are one-way. A reply across hosts works only if the receiver's `rex hosts` can reach the sender's host.
+- Messages are one-way. Every header names the sender's host by its Rex host ID, so a reply across hosts works only if the receiver's `rex hosts` lists the sender's host.
 - A message that can't be delivered for 10 minutes is dropped, and its sender gets one notice quoting its text. A recurring alarm drops only that tick. A late message still goes out if it can.
 - `spawn.lua` starts subagents only on your own host. You can message agents on other hosts and send them files, but not start them there yet ([#37](https://github.com/campfireshuffle/rex-teams/issues/37)).
-- A Windows sender can't send files to another host yet, and a Windows postman doesn't clean up after closed panes.
+- A Windows sender can't send files yet, and a Windows postman doesn't clean up after closed panes.
 - The folder is always `~/.local/state/rex-teams`, even if you set `$XDG_STATE_HOME`. The postman Rex starts never sees your shell's variables, so it couldn't find messages queued anywhere else.
 - Short IDs that look like a number with an exponent (`77e564`) need `--args` ([#38](https://github.com/campfireshuffle/rex-teams/issues/38)).
 - Tested with Rex 0.1.0-preview.25, Claude Code 2.1.326, Codex CLI 0.172.0, Pi 1.6.0 and OpenCode 2.4.1.

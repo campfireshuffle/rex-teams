@@ -51,4 +51,19 @@ if #roots > 0 then
   os.exit(1)
 end
 print("ok 2 - only lib.lua names the root, and nothing names /tmp")
-print("Passed 2 lint trials.")
+-- Rex's Lua has no %f frontier pattern: find returns nil where LuaJIT
+-- matches, so a test under LuaJIT passes and the script fails in Rex.
+local frontier = {}
+p = io.popen("ls " .. dir)
+for name in p:lines() do
+  local f = assert(io.open(dir .. name))
+  if f:read("*a"):find("%f[", 1, true) then frontier[#frontier + 1] = name end
+  f:close()
+end
+p:close()
+if #frontier > 0 then
+  print("not ok 3 - no script uses %f, which Rex's Lua lacks: " .. table.concat(frontier, ", "))
+  os.exit(1)
+end
+print("ok 3 - no script uses %f, which Rex's Lua lacks")
+print("Passed 3 lint trials.")

@@ -2,7 +2,7 @@
 -- send.lua file=: mocks rex.call and the `rex` command, and runs mkdir, cp
 -- and rm for real in a scratch folder, so the stage can be checked on disk.
 -- send.lua checks the files and queues the message; deliver() then runs the
--- postman's deliver and pane.lua, which copy them to another host at delivery.
+-- postman's deliver and its pane calls, which copy them to another host at delivery.
 local real_dofile, real_getenv = dofile, os.getenv
 local json = real_dofile("tests/lib/json.lua")
 local function quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
@@ -118,7 +118,7 @@ local far_root = "/home/far/.local/state/rex-teams"
 local function remote_dir(block, args)
   assert(block == "block:far-0000-cccc", block)
   local path = args.path:gsub("^~", "/home/far")
-  assert(far_root:sub(1, #path) == path, path)
+  assert(far_root:sub(1, #path) == path or path:sub(1, #far_root + 1) == far_root .. "/", path)
   return { status = remote_have[path] and "ok" or "missing", path = path, entries = {} }
 end
 
@@ -159,15 +159,17 @@ local function reset()
   }
 end
 
+local postman_here = real_dofile("tests/lib/postman_here.lua")
 local lib
 local function load(windows)
   lib = real_dofile("skills/rex-teams/scripts/lib.lua")
   lib.root = root
   if windows then lib.windows = true end
   lib.me = function() return "session:me", "block:me-0000-aaaa" end
+  lib.block = function() return "block:me-0000-aaaa" end
   dofile = function(path)
     if path:match("/lib%.lua$") then return lib end
-    if path:match("/postman%.lua$") then return { ensure = function() end } end
+    if path:match("/postman%.lua$") then return postman_here(function() return real_dofile(lib.dir .. "postman.lua").mail end) end
     return real_dofile(path)
   end
 end
@@ -248,22 +250,38 @@ end
 local function copied()
   assert(#rex_cps == 1, "want one rex cp, got " .. #rex_cps)
   local argv = rex_cps[1].argv
-  local id = assert(argv[8]:match("/stage/(%d+%-%a%a%a%a)/inbox$"), argv[8])
+  local id = assert(argv[8]:match("/stage/(%d+%-%a+)/inbox$"), argv[8])
   return argv, id
 end
 
-check("same host: no copy, absolute paths, no remove note", function()
-  assert(run({ block = "Helper", message = "see", file = { "a.md", src .. "/dir" } }))
+check("R9 same host: the files are copied into the receiver's inbox, with no rex cp, and the message names them there", function()
+  assert(run({ block = "Helper", message = "see", file = { "a.md", src .. "/dir", "link.md" } }))
   deliver()
-  for _, argv in ipairs(execs) do assert(argv[1] == "mkdir", "same host ran " .. argv[1]) end
-  local want = "] see [files: " .. src .. "/a.md, " .. src .. "/dir]"
+  assert(rexes() == 0, "same host ran rex cp")
+  local folder = assert(text():match("%[files: (.-)/a%.md, "), text())
+  assert(folder:match("^" .. root:gsub("%p", "%%%0") .. "/inbox/peer%-0000%-bbbb/%d+%-%a+$"), folder)
+  local want = "] see [files: " .. folder .. "/a.md, " .. folder .. "/dir, " .. folder .. "/link.md; you can remove " .. folder .. " once you've read them]"
   assert(text():sub(-#want) == want, text())
-  assert(not has(text(), "remove"))
+  -- Read from the receiver's inbox: the sender's files can change or go.
+  local f = assert(io.open(folder .. "/a.md"))
+  assert(f:read("*a") == "a.md")
+  f:close()
+  assert(exists(folder .. "/dir/sub/c.txt") and os.execute("test -L " .. quote(folder .. "/dir/sub/inner")) == 0, "the folder's link wasn't kept")
+  assert(os.execute("test -L " .. quote(folder .. "/link.md")) ~= 0, "a named link wasn't copied as its target")
+  assert(not exists(root .. "/stage"), "a same-host copy left a stage")
+  landed_in("local", "session:me", "block:peer-0000-bbbb")
 end)
-check("same host: a single file= string", function()
+check("R9 same host: a single file= string, and a file gone by delivery is told", function()
   assert(run({ block = "Helper", message = "see", file = "b.md" }))
   deliver()
-  assert(has(text(), "] see [files: " .. src .. "/b.md]"), text())
+  assert(text():match("%] see %[files: " .. root:gsub("%p", "%%%0") .. "/inbox/peer%-0000%-bbbb/%d+%-%a+/b%.md; you can remove "), text())
+  reset()
+  sh("cp " .. quote(src .. "/a.md") .. " " .. quote(src .. "/later.md"))
+  assert(run({ block = "Helper", message = "see", file = "later.md" }))
+  sh("rm " .. quote(src .. "/later.md"))
+  local notice = deliver()
+  assert(notice and has(notice, "can't copy the files"), tostring(notice))
+  assert(#pasted == 0)
 end)
 check("cross-host: one rex cp with host, session, -r, the stage and the receiver's root", function()
   assert(run({ host = "ws", block = "Builder", message = "see", file = "a.md" }))
@@ -319,7 +337,7 @@ check("a receiver with no root: the stage holds the missing folders, and goes to
   deliver()
   assert(#rex_cps == 1, "want one rex cp, got " .. #rex_cps)
   local argv = rex_cps[1].argv
-  local id = assert(argv[8]:match("/stage/(%d+%-%a%a%a%a)/state$"), argv[8])
+  local id = assert(argv[8]:match("/stage/(%d+%-%a+)/state$"), argv[8])
   assert(argv[3] == "ws" and argv[6] == "session:far" and argv[9] == ":/home/far/.local/", table.concat(argv, " "))
   assert(has(rex_cps[1].tree, "./" .. id .. "/state/rex-teams/inbox/far-0000-cccc/" .. id .. "/a.md"), rex_cps[1].tree)
   assert(has(text(), "[files: " .. far_root .. "/inbox/far-0000-cccc/" .. id .. "/a.md;"), text())
@@ -363,9 +381,12 @@ check("two files with one name: error, nothing copied or sent", function()
   fails({ host = "ws", block = "Builder", message = "see", file = { "a.md", "dir/../a.md" } }, "two files are named a.md")
   assert(rexes() == 0 and not exists(root .. "/outbox"))
 end)
-check("a Windows sender can't send files to another host", function()
-  fails({ host = "ws", block = "Builder", message = "see", file = "a.md" }, "Windows can't send file= to another host yet", true)
-  assert(rexes() == 0)
+check("a Windows sender can't send files yet", function()
+  for _, host in ipairs({ false, "ws" }) do
+    reset()
+    fails({ host = host or nil, block = host and "Builder" or "Helper", message = "see", file = "a.md" }, "Windows can't send file= yet", true)
+    assert(rexes() == 0)
+  end
 end)
 -- lib.lua's root under ENV, an environment, and on Windows if WINDOWS.
 local function root_under(env, windows)

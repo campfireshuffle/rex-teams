@@ -1,22 +1,238 @@
--- One postman per Rex host delivers the queued messages in
--- outbox/<id>.json in the root (lib.root), each of which also holds its delivery
--- state: pasted_at, and a recurring alarm's last tick, k. Every 2 s it reads the outbox and delivers what's due,
--- oldest first per receiver; deleting a file cancels it. The oldest live
--- block labelled "rex-teams postman" is the postman; it takes that label
--- once it has reported, and OSC 7577 lets Rex start it again after a
--- restart.
+-- One postman per Rex host is the only writer of rex-teams' files
+-- (decision 014). Senders ask it, with client.perform (M.request), to queue
+-- a message or cancel an alarm. It writes each message to outbox/<id>.json
+-- in the root (lib.root), which also holds its delivery state: pasted_at,
+-- and a recurring alarm's last tick, k. It delivers at once, then passes
+-- over the outbox again at the soonest due time, and at least every 2 s,
+-- oldest first per receiver; deleting a file cancels it. The postman is the
+-- connected Rex client labelled M.label, and OSC 7577 lets Rex start it
+-- again after a restart.
 --
 -- The save rule: save a message before its paste, and write the sender's
 -- notice before removing the message. Whatever raises leaves the file as
 -- it was on disk.
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
-local mail = dofile(dir .. "mail.lua")
-local pane = dofile(dir .. "pane.lua")
 local M = {}
-M.script = dir .. "postman.lua"
+local mail = {}
+M.mail = mail
 
-M.poll = 2 -- seconds between passes
+-- The queue: validation, atomic files, and per-second posting order.
+function mail.dir() return lib.path("outbox") end
+function mail.file(id) return lib.path("outbox", id .. ".json") end
+
+-- Write MSG atomically: a reader sees the old file or the new one. With
+-- ONLY_IF_THERE, a file someone deleted stays deleted; returns false then.
+function mail.write(msg, only_if_there)
+  local path = mail.file(msg.id)
+  if only_if_there then
+    local f = io.open(path)
+    if not f then return false end
+    f:close()
+  end
+  lib.write(path .. ".tmp", rex.json.encode(msg))
+  assert(os.rename(path .. ".tmp", path))
+  return true
+end
+
+function mail.remove(id)
+  os.remove(mail.file(id))
+end
+
+-- Message ID, or nil if it isn't queued. Every file is written whole by
+-- mail.write, so one that isn't JSON was edited by hand: say which, and
+-- stop.
+local function read(id)
+  local f = io.open(mail.file(id))
+  if not f then return end
+  local text = f:read("*a")
+  f:close()
+  local ok, msg = pcall(rex.json.decode, text)
+  if not ok or type(msg) ~= "table" then
+    error(mail.file(id) .. " isn't a message" .. (ok and "" or " (" .. tostring(msg) .. ")") .. ". Delete it", 0)
+  end
+  return msg
+end
+
+-- The queue, oldest first. Lua can't list a folder, so the caller's own
+-- terminal lists the outbox.
+local here
+function mail.list()
+  if not here then here = { lib.me() } end
+  local r = lib.call("block.method", { session_id = here[1], block_id = here[2], method = "list_dir",
+    args = { path = mail.dir(), files = true, limit = 10000 } })
+  local out = {}
+  for _, entry in ipairs(r.entries) do
+    local id = entry.name:match("^(%d+%-%a+)%.json$")
+    local msg = id and read(id)
+    if msg then out[#out + 1] = msg end
+  end
+  -- SEQ preserves posting order within a whole second.
+  table.sort(out, function(a, b)
+    if a.posted ~= b.posted then return a.posted < b.posted end
+    return a.seq < b.seq
+  end)
+  return out
+end
+
+local count = 0
+
+-- A note from the postman to FROM, the sender of a message it's handling.
+-- A notice never causes a notice of its own.
+function mail.notice(from, text)
+  local id, now = lib.id(), os.time()
+  count = count + 1
+  mail.write({ id = id, posted = now, seq = count, to = from, from = from,
+    head = "[rex-teams postman · msg " .. id .. "] ", text = text })
+end
+
+function mail.post(o)
+  local need = lib.need
+  -- The ID names a file, so it can't be a path.
+  need(type(o.id) == "string" and o.id:match("^%d+%-%a+$"), "the message has no valid ID")
+  local text = o.text
+  need(text:find("%S"), "the message is empty")
+  -- A newline would submit half the message.
+  need(not text:find("[\r\n]"), "the message must be one line. Put longer text in a file and attach it with file=")
+  local to = o.to
+  -- Rex resolves an empty query to some terminal.
+  need(to:match("%S"), "block= is empty. Say who the message is for")
+  local files = type(o.files) == "table" and o.files or { o.files }
+  for _, file in ipairs(files) do
+    need(type(file) == "string" and file ~= "", "file= must be a path or a list of paths")
+  end
+  need(#files == 0 or not lib.windows, "Windows can't send file= yet")
+
+  local host = lib.host(o.host)
+  local session, block = lib.target(host, to, o.from)
+  local from_session, from_block = lib.target(nil, o.from)
+  local paths = lib.locate(from_session, from_block, files)
+  local id = o.id
+  local name = lib.name(session, block, host)
+
+  local inbox
+  if #paths > 0 then
+    inbox = lib.root_on(host, session, block) .. "/inbox/" .. block:gsub("^block:", "") .. "/" .. id
+    local landed, names = {}, {}
+    for _, file in ipairs(paths) do
+      local name = need(file:match("([^/]+)/*$"), "file " .. file .. " is the root folder, which can't be sent")
+      need(not names[name], "two files are named " .. name .. ". Send them in separate messages")
+      names[name] = true
+      landed[#landed + 1] = inbox .. "/" .. name
+    end
+    text = text .. " [files: " .. table.concat(landed, ", ") .. "; you can remove " .. inbox .. " once you've read them]"
+  end
+  local head
+  if (o.at or o.every) and block == from_block then
+    head = "[alarm you set · msg " .. id .. "] "
+  else
+    head = "[from " .. lib.name(from_session, from_block) .. " · msg " .. id .. ", who can't see this screen."
+      .. " Reply by running: " .. lib.send_command(from_block, "<reply>", lib.host_id()) .. "] "
+  end
+  local now = os.time()
+  count = count + 1
+  mail.write({
+    id = id, posted = now, seq = count,
+    to = { host = host, block = block, name = name },
+    from = { block = from_block },
+    head = head, text = text,
+    files = #paths > 0 and paths or nil, inbox = inbox,
+    at = o.at, every = o.every, start = o.every and lib.from_now(0),
+  })
+  return { id = id, name = name, block = block }
+end
+
+-- Cancel alarm O.id, which O.from, a full block ID, set.
+function mail.cancel(o)
+  local id = o.id
+  local msg = type(id) == "string" and id:match("^%d+%-%a+$") and read(id)
+  lib.need(msg and (msg.at or msg.every) and msg.from.block == o.from,
+    "you have no alarm " .. tostring(id) .. ". See yours with: alarm.lua list=true")
+  mail.remove(id)
+  return {}
+end
+
+M.script = dir .. "postman.lua"
+M.command = { "rex", "do", M.script, "--args", "{}" } -- how Rex starts a postman
+
+M.poll = 2 -- the most seconds between passes
+
+-- Receivers ------------------------------------------------------------
+
+-- The postman's one adapter over Rex's terminal calls: whether a receiver's
+-- pane is there, the copy of its files, and the paste and Enter that
+-- deliver to it. Nothing here reads the screen. An address is { host?,
+-- block }: host a label from `rex hosts`, or nil for this host, and block a
+-- full block ID. A tab can move to another session after a message is
+-- posted, so each call asks Rex for the block's session now. The tests
+-- stand in for M.pane.
+local pane = {}
+M.pane = pane
+
+-- Whether the pane still exists with its program running, and if not,
+-- why not. Rex keeps a pane open after its program exits, with the exit in
+-- last_exit. Raises when Rex can't reach its host.
+function pane.exists(addr)
+  local found = lib.call("target.resolve", { queries = { addr.block }, kinds = { "block" } }, addr.host).results[1]
+  if found.status ~= "resolved" then return false, "that pane is gone" end
+  local session, block = found.target.session_id, found.target.block_id
+  lib.attach(session, addr.host)
+  if lib.call("block.method", { session_id = session, block_id = block, method = "process", args = {} }, addr.host).last_exit then
+    return false, "its program has exited"
+  end
+  return true
+end
+
+-- Type TEXT, one line, into the pane: paste it, then press Enter. A paste
+-- event lets the program tell the text from the Enter that submits it.
+function pane.type(addr, text)
+  local session, block = lib.target(addr.host, addr.block)
+  lib.call("block.event", { session_id = session, block_id = block, event = { type = "paste", payload = { text = text } } }, addr.host)
+  for _, action in ipairs({ "press", "release" }) do
+    lib.call("block.event", { session_id = session, block_id = block, event = { type = "key", payload = {
+      key = "enter", mods = "", consumed_mods = "", text = "\r", unshifted_codepoint = 13, composing = false, action = action,
+    } } }, addr.host)
+  end
+end
+
+-- Copy FILES into FOLDER, here: each named link as its target. Links
+-- inside a folder stay links, as rex cp copies them.
+local function copy(files, folder)
+  lib.mkdir(folder)
+  local argv = { "cp", "-RH" }
+  for _, file in ipairs(files) do argv[#argv + 1] = file end
+  argv[#argv + 1] = folder
+  local r = rex.exec(argv)
+  if not (r and r.ok) then error("can't copy the files to " .. folder .. ": " .. (r and r.stderr or ""), 0) end
+end
+
+-- Copy FILES, absolute paths here, into INBOX, the receiver's inbox
+-- folder for one message. On this host that's a plain copy. To another
+-- host it's one rex cp, which merges into a folder named as its
+-- destination, even a symlink, but doesn't make a missing one. So the copy
+-- goes to the deepest folder of INBOX's path that's there, and the stage
+-- holds the rest of the path.
+function pane.attach(addr, files, inbox)
+  local host = addr.host
+  if not host then return copy(files, inbox) end
+  local session, block = lib.target(host, addr.block)
+  local there, missing = inbox, {}
+  while lib.call("block.method", { session_id = session, block_id = block, method = "list_dir", args = { path = there, limit = 1 } }, host).status == "missing" do
+    table.insert(missing, 1, there:match("[^/]+$"))
+    there = there:match("^(.*)/[^/]+$")
+  end
+  local stage = lib.path("stage", inbox:match("[^/]+$"))
+  local ok, err = pcall(function()
+    copy(files, stage .. "/" .. table.concat(missing, "/"))
+    local r, err = rex.exec({ "rex", "-S", host, "cp", "-s", session, "-r", stage .. "/" .. missing[1], ":" .. there .. "/" }, { timeout = 600 })
+    if not r then error("rex cp to " .. host .. ": " .. tostring(err), 0) end
+    if not r.ok then
+      error("rex cp to " .. host .. " failed (exit " .. tostring(r.code) .. "): " .. (r.stderr or ""):gsub("%s+$", ""), 0)
+    end
+  end)
+  rex.exec({ "rm", "-rf", stage })
+  if not ok then error(err, 0) end
+end
 
 -- Delivery -------------------------------------------------------------
 
@@ -24,28 +240,13 @@ M.poll = 2 -- seconds between passes
 -- seconds past due is dropped, and its sender hears once.
 M.deadline = 600
 
--- The last tick of a recurring alarm due at NOW, 0 before the first. Tick
--- k falls at start + k*every. A fractional every can round down (309 / 10.3
--- gives 29.999...), so that tick goes out one beat later.
-local function last_tick(msg, now)
-  return math.floor((now - msg.start) / msg.every)
-end
-
--- Whether MSG is due at NOW, by the tick rule in ARCHITECTURE.md (Alarm).
--- A due recurring alarm gets its tick in msg.k.
-local function due(msg, now)
-  if not msg.every then return now >= (msg.at or msg.posted) end
-  local k = last_tick(msg, now)
-  if k <= (msg.k or 0) then return false end
-  msg.k = k
-  return true
-end
-
 -- Tell MSG's sender WHAT happened to it, quoting its text. The notice
 -- rule: never for a message to yourself. A notice is to its sender too, so
--- it never causes one.
+-- it never causes one. A notice goes out at once, on the next pass.
+local told
 local function tell(msg, what)
   if msg.to.block == msg.from.block then return end
+  told = true
   mail.notice(msg.from, "Message " .. msg.id .. " to " .. msg.to.name .. " " .. what .. ". It said: " .. msg.text)
 end
 
@@ -77,7 +278,16 @@ end
 -- is due and held, so the rest of its receiver's queue waits.
 function M.deliver(msg, now)
   if msg.pasted_at then return finish(msg, "may not have arrived: the postman stopped between its paste and its Enter") end
-  if not due(msg, now) then return end
+  if msg.every then
+    -- Tick k falls at start + k*every; overdue ticks collapse to the latest.
+    -- The division can round just under a tick, so k is checked against that sum.
+    local k = math.floor((now - msg.start) / msg.every)
+    if msg.start + (k + 1) * msg.every <= now then k = k + 1 end
+    if k <= (msg.k or 0) then return end
+    msg.k = k
+  elseif now < (msg.at or msg.posted) then
+    return
+  end
 
   local reached, there, why = pcall(pane.exists, msg.to)
   if not reached then
@@ -88,7 +298,7 @@ function M.deliver(msg, now)
   end
   if not there then return give_up(msg, "can't be delivered: " .. why) end
   if msg.files then
-    local copied, err = pcall(pane.attach, msg.to, msg.files, msg.id)
+    local copied, err = pcall(pane.attach, msg.to, msg.files, msg.inbox)
     if not copied then return give_up(msg, "wasn't sent, because its files couldn't be copied: " .. one_line(err)) end
   end
 
@@ -105,118 +315,128 @@ end
 
 -- The label of the sessions that belong to rex-teams alone.
 M.session = "rex-teams"
+-- The live postman's client label. It follows the session's, so a renamed
+-- copy (the bakeoff's) never asks this one.
+M.label = M.session .. " postman"
 
--- Whether BLOCK, in SESSION, is running `rex`. After a Rex restart, a
--- postman that had stopped comes back as a shell. A block that closed since
--- it was listed isn't running anything; any other failure raises.
-local function runs_rex(session, block)
-  local ok, p = pcall(lib.call, "block.method", { session_id = session, block_id = block, method = "process", args = {} })
-  if not ok then
-    if tostring(p):find("code=not_found", 1, true) then return false end
-    error(p, 0)
+-- The live postman's client ID, or nil. A killed postman's client lingers,
+-- lost, with its label, so only a connected one counts.
+function M.client()
+  for _, c in ipairs(lib.call("client.list", {}).clients or {}) do
+    if c.info and c.info.label == M.label and (c.connection_state or "connected") == "connected" then return c.client_id end
   end
-  return not p.last_exit and p.foreground ~= nil and p.foreground.name == "rex"
 end
 
--- Every block in the rex-teams sessions, as { session, block, live }. Rex
--- is the record: a postman is a block labelled "rex-teams postman", and
--- it's live while it runs `rex`. It takes the label only after it has
--- reported, so a postman that fails at start never counts. Labels can
--- repeat, so every rex-teams session counts.
-local function blocks()
-  local out = {}
+M.tidy_every = 3600 -- seconds between cleanups
+M.grace = 600 -- seconds a closed block's inbox is kept
+
+-- The cleanup (decision 012). Each file's owner removes it when its job is
+-- done; this reclaims what's left. It closes every block in the rex-teams
+-- sessions (labels can repeat, so all of them) that isn't running `rex`:
+-- dead postmen, losers, and postmen a Rex restart brought back as shells.
+-- A postman that's starting already runs `rex`, so it stays. It removes
+-- the stage, since copies run in the pass, as this does, so what's there
+-- was cut short. And it removes inbox/<block> once the block is gone and
+-- the folder hasn't changed for M.grace, so an inbox written just before
+-- its block is listed stays. Windows has no find or rm, so it sweeps no
+-- folders yet.
+function M.tidy()
   for _, s in ipairs(lib.call("session.list", {}).sessions) do
     if s.label == M.session then
       lib.attach(s.session_id)
       for _, b in ipairs(lib.call("session.list_blocks", { session_id = s.session_id }).blocks) do
-        local live = b.label == "rex-teams postman" and runs_rex(s.session_id, b.block_id)
-        out[#out + 1] = { session = s.session_id, block = b.block_id, live = live }
+        local asked, p = pcall(lib.call, "block.method", { session_id = s.session_id, block_id = b.block_id, method = "process", args = {} })
+        -- A block Rex can't ask about, such as one that closed since it was
+        -- listed, is skipped until the next cleanup.
+        if asked and (p.last_exit or not p.foreground or p.foreground.name ~= "rex") then
+          lib.call("block.close", { session_id = s.session_id, block_id = b.block_id })
+        end
       end
     end
   end
-  return out
-end
-
--- The live postmen's block IDs, oldest first.
-function M.live()
-  local out = {}
-  for _, b in ipairs(blocks()) do
-    if b.live then out[#out + 1] = b.block end
-  end
-  -- Block IDs are time-ordered.
-  table.sort(out)
-  return out
-end
-
--- The collector (decision 012). The owner of each file cleans it up when
--- its job is done; this reclaims what's left. Each row is a folder in the
--- root and the owner that keeps an entry in it, a block or a queued
--- message. An entry whose owner is gone goes once it's older than the
--- row's grace, so one written just before its block or message exists
--- stays. A kind of file is one more row.
-local function block_named(name) return "block:" .. name end
-M.rows = {
-  { folder = "stage", grace = 10 * 60, owner = function(id) return id end },
-  { folder = "inbox", grace = 10 * 60, owner = block_named },
-  { folder = "depth", grace = 10 * 60, owner = block_named },
-  -- spawn.lua writes the task's block in it.
-  { folder = "tasks", grace = 7 * 24 * 3600, owner = function(task)
-    local f = io.open(lib.path("tasks", task, "block"))
-    if not f then return end
-    local block = f:read("*l")
-    f:close()
-    return block
-  end },
-}
-M.tidy_every = 3600 -- seconds between collections
-
--- Whether OWNER, a block ID or a message ID, is still there: a block Rex
--- has, or a message in the outbox.
-local function there(owner)
-  if not owner then return false end
-  if owner:find("^block:") then
-    return lib.call("target.resolve", { queries = { owner }, kinds = { "block" } }).results[1].status == "resolved"
-  end
-  local f = io.open(mail.file(owner))
-  if f then f:close() end
-  return f ~= nil
-end
-
--- Clean up: close every block in the rex-teams sessions that isn't
--- running `rex` (dead postmen, losers, shells a restart brought back),
--- then sweep the rows. A postman runs `rex` before it takes its label, so
--- one that's starting, or that went live since the listing, stays.
--- Windows has no find, so its rows aren't swept yet.
-function M.tidy()
-  for _, b in ipairs(blocks()) do
-    if not runs_rex(b.session, b.block) then
-      lib.call("block.close", { session_id = b.session, block_id = b.block })
-    end
-  end
   if lib.windows then return end
-  for _, row in ipairs(M.rows) do
-    local folder = lib.path(row.folder)
-    lib.mkdir(folder)
-    local old = assert(rex.exec({ "find", folder, "-mindepth", "1", "-maxdepth", "1", "-mmin", "+" .. row.grace / 60 }))
-    lib.need(old.ok, "can't list " .. folder .. ": " .. tostring(old.stderr))
-    for path in old.stdout:gmatch("[^\n]+") do
-      if not there(row.owner(path:sub(#folder + 2))) then rex.exec({ "rm", "-rf", path }) end
+  rex.exec({ "rm", "-rf", lib.path("stage") })
+  local inbox = lib.path("inbox")
+  -- A folder nothing has written isn't made (decision 014 item 10).
+  local made = io.open(inbox)
+  if not made then return end
+  made:close()
+  local old = assert(rex.exec({ "find", inbox, "-mindepth", "1", "-maxdepth", "1", "-mmin", "+" .. M.grace / 60 }))
+  lib.need(old.ok, "can't list " .. inbox .. ": " .. tostring(old.stderr))
+  for path in old.stdout:gmatch("[^\n]+") do
+    local block = "block:" .. path:sub(#inbox + 2)
+    if lib.call("target.resolve", { queries = { block }, kinds = { "block" } }).results[1].status ~= "resolved" then
+      rex.exec({ "rm", "-rf", path })
     end
   end
 end
 
--- The session that holds the postman's block, made if it's missing.
-local function home()
+-- Start a postman in a new block in the rex-teams session, made if it's
+-- missing, and return how to tell that it failed: a function that raises
+-- once the block's program has exited. A postman that finds another closes
+-- its own block, so that's no failure.
+local function start()
+  local session
   for _, s in ipairs(lib.call("session.list", {}).sessions) do
-    if s.label == M.session then return s.session_id end
+    if s.label == M.session and not session then session = s.session_id end
   end
-  return lib.call("session.create", { label = M.session }).session_id
+  session = session or lib.call("session.create", { label = M.session }).session_id
+  lib.attach(session)
+  local block = lib.call("session.new_block", {
+    session_id = session,
+    flavor = "com.superlogical.terminal.shell",
+    -- A postman that stops leaves its block, and its error, in place.
+    options = { command = M.command, exit = { on_completion = false } },
+  }).block_id
+  return function()
+    local asked, p = pcall(lib.call, "block.method", { session_id = session, block_id = block, method = "process", args = {} })
+    if asked and p.last_exit then
+      error("the postman didn't start, so nothing was done. See why with: rex capture -s " .. session .. " -b " .. block, 0)
+    end
+  end
 end
 
--- The lock ensure holds while it starts a postman, so senders that find
--- none at once start just one between them. A sender holds it for about a
--- second, and at most the 5 s its start can take, so a lock held for 30 s
--- was left by a sender that was killed: break it.
+M.budget = 60 -- seconds a request keeps trying
+
+-- Ask the postman to do ACTION with ARGS, and return its answer. With no
+-- postman, start one and wait for it. A request that may not have reached
+-- it goes again unchanged; ARGS.id, the sender's, lets the postman do it
+-- once. Raises what the postman refused, or why it couldn't be asked.
+-- Only rex.call: a sender writes nothing, so it works in a sandbox.
+function M.request(action, args)
+  local waited, pause, failed = 0, 0.02, nil
+  local last = "no postman answered"
+  while waited < M.budget do
+    local client = M.client()
+    if client then
+      local r, err = rex.call("client.perform", { client_id = client, action = action, args = args, timeout_ms = 8000 })
+      if r then
+        local result = r.result or {}
+        if result.refused then error(result.refused, 0) end
+        return result
+      end
+      last = tostring(err)
+      local retry
+      for _, why in ipairs({ "code=client_unavailable", "code=timeout", "code=not_found", "timed out" }) do
+        if last:find(why, 1, true) then retry = true end
+      end
+      if not retry then error(last, 0) end
+      pause = math.min(0.5, pause * 2)
+    else
+      if failed then failed() else failed = start() end
+      pause = 0.05
+    end
+    local nap = pause * (0.5 + math.random() / 2)
+    rex.sleep(nap)
+    waited = waited + nap
+  end
+  error(("the postman didn't answer within %ds, so nothing was done: %s"):format(M.budget, last), 0)
+end
+
+-- The lock a starting postman holds while it checks for another and takes
+-- the label, so two that start at once don't both deliver. It's held for
+-- two Rex calls, so one held for 10 s was left by a postman that was
+-- killed: break it.
 local lock_path = lib.path("postman.lock")
 local function unlock()
   rex.exec(lib.windows and { "cmd", "/c", "rmdir", lock_path } or { "rmdir", lock_path })
@@ -225,8 +445,8 @@ local function lock()
   lib.mkdir(lib.root)
   local waited = 0
   while not assert(rex.exec(lib.windows and { "cmd", "/c", "mkdir", lock_path } or { "mkdir", lock_path })).ok do
-    if waited >= 30 then
-      print("postman: breaking a lock held for 30s: " .. lock_path)
+    if waited >= 10 then
+      print("postman: breaking a lock held for 10s: " .. lock_path)
       unlock()
     end
     rex.sleep(0.05)
@@ -234,64 +454,21 @@ local function lock()
   end
 end
 
--- Start a postman and wait until it's live, unless one went live while
--- ensure waited for the lock. Returns why it didn't start, or nil.
-local function start()
-  if M.live()[1] then return end
-  local session = home()
-  lib.attach(session)
-  local block = lib.call("session.new_block", {
-    session_id = session,
-    flavor = "com.superlogical.terminal.shell",
-    -- A postman that stops leaves its block, and its error, in place.
-    options = { command = { "rex", "do", M.script, "--args", "{}" }, exit = { on_completion = false } },
-  }).block_id
-  local hint = " See why with: rex capture -s " .. session .. " -b " .. block
-  for _ = 1, 100 do
-    if M.live()[1] then return end
-    -- A postman that finds an older one closes its own block, so this call
-    -- can fail; the next check then finds the older one.
-    local asked, p = pcall(lib.call, "block.method", { session_id = session, block_id = block, method = "process", args = {} })
-    if asked and p.last_exit then return "the postman didn't start, so nothing was queued." .. hint end
-    rex.sleep(0.05)
-  end
-  return "the postman didn't start within 5s, so nothing was queued." .. hint
-end
-
--- Make sure this host's postman is running, starting it if not. Raises if
--- it doesn't start.
-function M.ensure()
-  if M.live()[1] then return end
-  lock()
-  local why = start()
-  unlock()
-  if why then error(why, 0) end
-end
-
 -- OSC 7577 -------------------------------------------------------------
 
-local function b64(s)
-  local abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local out = {}
-  for i = 1, #s, 3 do
-    local x, y, z = s:byte(i, i + 2)
-    local n = x * 65536 + (y or 0) * 256 + (z or 0)
-    local function digit(shift) local d = math.floor(n / shift) % 64 return abc:sub(d + 1, d + 1) end
-    out[#out + 1] = digit(262144) .. digit(4096) .. (y and digit(64) or "=") .. (z and digit(1) or "=")
-  end
-  return table.concat(out)
-end
-
--- Tell Rex how to start the postman again (OSC 7577). The owner is this
--- `rex do`, the shell's parent. The token stays in the shell's environment,
--- never on a command line. Rex doesn't resume programs on Windows.
+-- Tell Rex how to start the postman again (OSC 7577): M.command, each word
+-- in base64. The owner is this `rex do`, the shell's parent. The token
+-- stays in the shell's environment, never on a command line. Rex doesn't
+-- resume programs on Windows.
 function M.report()
   if lib.windows then return end
   if not os.getenv("OSC7577_TOKEN") then error("postman failed: OSC7577_TOKEN isn't set, so Rex can't resume the postman", 0) end
-  local argv = {}
-  for i, word in ipairs({ "rex", "do", M.script, "--args", "{}" }) do argv[i] = b64(word) end
-  local r = assert(rex.exec({ "sh", "-c", 'body="pid=$PPID:time=$1:$2"; printf "%s:mac=" "$body"; '
-    .. 'printf "%s:%s" "$body" "$OSC7577_TOKEN" | sha256sum | cut -c1-64', "sh", tostring(os.time()), "argv=" .. table.concat(argv, ",") }))
+  local r = assert(rex.exec({ "sh", "-c", [[
+time=$1; shift; argv=
+for word; do argv="$argv${argv:+,}$(printf %s "$word" | base64 | tr -d '\n')"; done
+body="pid=$PPID:time=$time:argv=$argv"
+printf "%s:mac=" "$body"
+printf "%s:%s" "$body" "$OSC7577_TOKEN" | sha256sum | cut -c1-64]], "sh", tostring(os.time()), unpack(M.command) }))
   local body = r.ok and r.stdout:match("^(pid=%d+:.*:mac=%x+)%s*$")
   if not body then
     error("postman failed: its OSC 7577 report failed: " .. tostring(r.stderr ~= "" and r.stderr or r.stdout), 0)
@@ -300,39 +477,61 @@ function M.report()
   io.stdout:flush()
 end
 
+-- Requests -------------------------------------------------------------------
+
+-- What the postman does for a sender. Each takes the request's ARGS and
+-- returns the answer; what it raises is refused, and nothing was done.
+M.actions = { ["rex_teams.post"] = mail.post, ["rex_teams.cancel"] = mail.cancel }
+
+-- The answers of the last 10 minutes, by action and the sender's ID, so a
+-- retried request is done once (decision 014 item 2). A postman that dies
+-- between its write and its answer can double a message; that's rare and
+-- accepted.
+M.remember = 600
+local answers = {}
+local function answer(action, args)
+  local now = os.time()
+  for key, a in pairs(answers) do
+    if now - a.at >= M.remember then answers[key] = nil end
+  end
+  local key = action .. " " .. tostring(args.id)
+  if answers[key] then return answers[key].result end
+  if not M.actions[action] then return { refused = "the postman has no action " .. tostring(action) } end
+  local done, result = pcall(M.actions[action], args)
+  if not done then return { refused = one_line(result) } end
+  answers[key] = { at = now, result = result }
+  return result
+end
+
 -- The worker ---------------------------------------------------------------
 
 function M.run()
   local me_session, me = lib.me()
-  lib.attach(me_session)
-  local function quit(why)
-    print("postman: " .. why)
-    lib.call("block.close", { session_id = me_session, block_id = me })
-    rex.stop(0)
-  end
-  -- The oldest live postman delivers; a newer one quits before it reports.
-  local live = M.live()
-  if live[1] and live[1] < me then return quit("an older postman is running") end
-  M.report()
-  lib.call("session.set_block_label", { session_id = me_session, block_id = me, label = "rex-teams postman" })
-  -- At start, then hourly. A failed cleanup mustn't stop delivery.
   local tidied_at
+  -- At start, then hourly. A failed cleanup mustn't stop delivery.
   local function tidy()
     tidied_at = os.time()
     local tidied, err = pcall(M.tidy)
     if not tidied then print("postman: cleanup failed: " .. tostring(err)) end
   end
-  tidy()
-  print("postman: delivering " .. mail.dir())
 
   local said -- the error the last pass stopped on
-  local function pass()
+  local timer, pass
+  -- One timer: the next pass, in SECONDS.
+  local function arm(seconds)
+    if timer then timer:cancel() end
+    timer = rex.after(seconds, pass)
+  end
+  pass = function()
     if os.time() - tidied_at >= M.tidy_every then tidy() end
+    local queue = {}
+    told = false
     local ok, err = pcall(function()
+      queue = mail.list()
       -- A receiver is held once a message to it is due and isn't over, so
       -- its messages arrive in order.
       local held = {}
-      for _, msg in ipairs(mail.list()) do
+      for _, msg in ipairs(queue) do
         local key = (msg.to.host or "") .. " " .. msg.to.block
         if not held[key] then
           local done, holds = pcall(M.deliver, msg, os.time())
@@ -350,9 +549,39 @@ function M.run()
       print("postman: " .. tostring(err))
       said = err
     end
-    rex.after(M.poll, pass)
+    -- The next pass is when the soonest message falls due (P3's option C),
+    -- and within M.poll, for files an earlier postman left and for retries.
+    local now = os.time()
+    local soonest = now + M.poll
+    for _, msg in ipairs(queue) do
+      local due_at = math.ceil(msg.every and msg.start + ((msg.k or 0) + 1) * msg.every or msg.at or msg.posted)
+      if due_at > now and due_at < soonest then soonest = due_at end
+    end
+    arm(told and 0 or soonest - now)
   end
 
+  -- A request is answered, then delivered at once. The handler is in place
+  -- before the postman takes its label, so no request finds it deaf.
+  rex.on("client_perform_requested", function(_, e)
+    local result = answer(e.action, type(e.args) == "table" and e.args or {})
+    arm(0)
+    lib.call("client.reply", { call_id = e.call_id, result = result })
+  end)
+
+  -- It reports first, so a postman whose report fails never counts.
+  M.report()
+  lock()
+  local other = M.client()
+  if not other then lib.call("client.set_label", { label = M.label }) end
+  unlock()
+  if other then
+    print("postman: another postman is running")
+    lib.call("block.close", { session_id = me_session, block_id = me })
+    return rex.stop(0)
+  end
+  tidy()
+  lib.mkdir(mail.dir())
+  print("postman: delivering " .. mail.dir())
   pass()
 end
 

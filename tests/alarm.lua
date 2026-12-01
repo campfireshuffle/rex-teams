@@ -29,6 +29,7 @@ rex = {
       return { results = { { status = "not_found", reason = "" } } }
     end
     if method == "session.attach" then return {} end
+    if method == "server.status" then return { host_id = "id-here" } end
     if method == "session.view" then
       local w = {}
       for id, tab in pairs(tabs) do w[#w + 1] = { label = tab, layers = { { blocks = { { block_id = id, label = "shell" } } } } } end
@@ -56,7 +57,7 @@ lib.root = root
 dofile = function(path)
   if path:match("/lib%.lua$") then return lib end
   if path:match("/postman%.lua$") then
-    return { ensure = function() S.ensured[#S.ensured + 1] = true end }
+    return real_dofile("tests/lib/postman_here.lua")(function() return real_dofile(lib.dir .. "postman.lua").mail end)
   end
   return real_dofile(path)
 end
@@ -99,18 +100,20 @@ end
 
 trial("an alarm is a queued message to you, at an absolute time", function()
   set({ ["in"] = 120, message = 'Check "CI" — ünïcode' })
+  -- The true time is up to 1 s past os.time(), so +120 s falls due by 1121.
   local q = queued()
   assert(#q == 1, #q)
   local m = q[1]
-  assert(m.at == 1795671120 and not m.every and m.text == 'Check "CI" — ünïcode')
+  assert(m.at == 1795671121 and not m.every and m.text == 'Check "CI" — ünïcode')
   assert(m.head == "[alarm you set · msg " .. m.id .. "] " and m.to.block == "block:agent", m.head)
-  assert(S.printed[1] == "queued alarm " .. m.id .. " for Agent; it arrives here. Cancel it with: rm " .. quote(root .. "/outbox/" .. m.id .. ".json"), S.printed[1])
-  assert(#S.printed == 1 and S.ensured[1], "the postman wasn't ensured, or more was printed")
+  assert(S.printed[1] == "alarm set for Agent: " .. m.id .. "; it arrives here. Cancel it with: alarm.lua cancel=" .. m.id, S.printed[1])
+  assert(#S.printed == 1, "more was printed")
 end)
-trial("a recurring alarm stores its interval and start", function()
+trial("a recurring alarm stores its interval, and starts at the next whole second", function()
   set({ every = 60, message = "tick" })
   local m = queued()[1]
-  assert(m.every == 60 and m.start == 1795671000 and not m.at)
+  -- Its ticks count from the next whole second, as an in= alarm does.
+  assert(m.every == 60 and m.start == 1795671001 and not m.at)
   assert(m.head == "[alarm you set · msg " .. m.id .. "] ", m.head)
 end)
 trial("fractional intervals are stored exactly", function()
@@ -118,16 +121,16 @@ trial("fractional intervals are stored exactly", function()
   assert(queued()[1].every == 10.5)
   reset()
   set({ ["in"] = 1.5, message = "soon" })
-  assert(queued()[1].at == 1795671001.5, queued()[1].at)
+  assert(queued()[1].at == 1795671002.5, queued()[1].at)
 end)
 trial("an alarm for another agent has the normal header", function()
   set({ ["in"] = 60, message = "Check in", block = "Marketer" })
   local m = queued()[1]
   assert(m.to.block == "block:other" and m.head:find("[from Agent · msg " .. m.id .. ", ", 1, true) == 1 and m.head:find("Reply by running: ", 1, true))
-  assert(S.printed[1]:find(" for Marketer; you'll hear back only if it can't be delivered. Cancel it with: rm ", 1, true), S.printed[1])
+  assert(S.printed[1]:find("alarm set for Marketer: " .. m.id .. "; you'll hear back only if it can't be delivered. Cancel it with: alarm.lua cancel=", 1, true), S.printed[1])
 end)
 trial("a missing message, or one with a newline, is refused before anything exists", function()
-  fails("message= is required", function() set({ ["in"] = 5 }) end)
+  fails("usage: rex do <skill>/scripts/alarm.lua in=SECONDS|every=SECONDS message='MESSAGE' [block=BLOCK] | list=true | cancel=ID", function() set({ ["in"] = 5 }) end)
   fails("the message must be one line", function() set({ ["in"] = 5, message = "a\nb" }) end)
   fails("the message is empty", function() set({ ["in"] = 5, message = "" }) end)
 end)
@@ -143,14 +146,14 @@ trial("a bad interval is refused before anything exists", function()
   fails("in= must be a positive number of seconds", function() set({ ["in"] = "soon", message = "x" }) end)
   fails("every= must be a positive number of seconds", function() set({ every = -1, message = "x" }) end)
 end)
-trial("host=, session= or a misspelt key is refused, naming it and the keys alarm.lua takes", function()
+trial("host=, session= or a misspelt key is refused, naming it and alarm.lua's usage", function()
   for _, args in ipairs({ { host = "nosuchhost", ["in"] = 3600, message = "x", block = "Marketer" },
     { session = "session:s", ["in"] = 60, message = "x" }, { evry = 60, message = "x" }, { list = true, host = "nosuchhost" } }) do
     reset()
     local key = args.host and "host" or args.session and "session" or "evry"
     local ok, err = pcall(set, args)
     assert(not ok and #queued() == 0 and #S.calls == 0 and #S.printed == 0, "alarm.lua took " .. key .. "=")
-    assert(tostring(err) == "unknown argument " .. key .. "=. This script takes in=, every=, message=, block=, list=", tostring(err))
+    assert(tostring(err) == "unknown argument " .. key .. "=. usage: rex do <skill>/scripts/alarm.lua in=SECONDS|every=SECONDS message='MESSAGE' [block=BLOCK] | list=true | cancel=ID", tostring(err))
   end
 end)
 -- Timers round to whole seconds, so a shorter interval can lose a tick.
@@ -162,24 +165,41 @@ trial("every= is at least 10 seconds; in= takes any positive number", function()
   assert(queued()[1].every == 10)
   reset()
   set({ ["in"] = 0.5, message = "soon" })
-  assert(queued()[1].at == 1795671000.5)
+  assert(queued()[1].at == 1795671001.5)
 end)
 trial("list=true shows your alarms and how to cancel each, and nothing else", function()
   set({ ["in"] = 120, message = "Check CI" })
   set({ every = 60, message = "tick", block = "Marketer" })
-  real_dofile("skills/rex-teams/scripts/mail.lua").post({ to = "Marketer", text = "a plain message" })
+  real_dofile("skills/rex-teams/scripts/postman.lua").mail.post({ id = "1795671000-plainmsg", from = "block:agent", to = "Marketer", text = "a plain message" })
   S.me = "block:other"
   set({ ["in"] = 60, message = "Marketer's own alarm", block = "Agent" })
   S.me = nil
   S.printed = {}
   set({ list = true })
   local all = table.concat(S.printed, "\n")
-  assert(all:find("at 03:", 1, true) or all:find("  at ", 1, true), all)
-  assert(all:find("  to Agent: Check CI", 1, true) and all:find("every 60s  to Marketer: tick", 1, true), all)
-  assert(all:find("  cancel: rm " .. root .. "/outbox/", 1, true), all)
+  assert(all:find("^at %d%d:%d%d:%d%d ") or all:find("\nat %d%d:"), all)
+  assert(all:find(" to Agent: %d+%-%a+; it says: Check CI") and all:find("every 60s to Marketer: %d+%-%a+; it says: tick"), all)
   assert(not all:find("plain message", 1, true) and not all:find("Marketer's own", 1, true), all)
 end)
 
+trial("cancel=ID removes your own alarm, through the postman; another's, or a plain message, is refused", function()
+  set({ every = 60, message = "tick" })
+  local mine = queued()[1].id
+  S.me = "block:other"
+  set({ ["in"] = 60, message = "theirs", block = "Agent" })
+  S.me = nil
+  real_dofile("skills/rex-teams/scripts/postman.lua").mail.post({ id = "1795671000-plainmsg", from = "block:agent", to = "Marketer", text = "plain" })
+  local theirs
+  for _, m in ipairs(queued()) do if m.text == "theirs" then theirs = m.id end end
+  S.printed = {}
+  set({ cancel = mine })
+  assert(S.printed[1] == "cancelled: " .. mine and #queued() == 2, S.printed[1])
+  for _, id in ipairs({ theirs, "1795671000-plainmsg", "../outbox/x", mine }) do
+    local ok, err = pcall(set, { cancel = id })
+    assert(not ok and tostring(err):find("you have no alarm " .. id .. ". See yours with: alarm.lua list=true", 1, true), tostring(err))
+  end
+  assert(#queued() == 2)
+end)
 trial("on Windows the setter needs no POSIX tools", function()
   lib.windows = true
   set({ ["in"] = 5, message = "x" })

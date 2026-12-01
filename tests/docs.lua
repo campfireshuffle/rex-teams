@@ -21,7 +21,7 @@ end
 check("SKILL.md quotes the kickoff as spawn.lua writes it", function()
   local expr = assert(read("skills/rex-teams/scripts/spawn.lua"):match("\nlocal kickoff = ([^\n]+)"), "spawn.lua has no kickoff line")
   local build = assert(loadstring("return " .. expr))
-  setfenv(build, { prompt = "<task folder>/prompt.md" })
+  setfenv(build, { task = "<task file>", report = "<skill>/scripts/report.md" })
   local kickoff = build()
   assert(skill:find("`" .. kickoff .. "`", 1, true), "SKILL.md doesn't quote the kickoff: " .. kickoff)
 end)

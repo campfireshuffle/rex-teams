@@ -1,6 +1,7 @@
 -- Run from the repo root with `luajit tests/mail.lua` or `lua5.1 tests/mail.lua`.
--- mail.post checks everything, resolves the address once, wakes the postman,
--- queues one file atomically, and never touches the receiver.
+-- mail.post, which the postman runs for a sender's request, checks
+-- everything, resolves the address once, queues one file atomically under
+-- the sender's ID, and never touches the receiver.
 local json = dofile("tests/lib/json.lua")
 local real_dofile = dofile
 local function quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
@@ -8,7 +9,7 @@ local tmp = os.tmpname()
 os.remove(tmp)
 local root = tmp .. "/rex-teams"
 
-local calls, ensured, renames, ensure_error
+local calls, renames
 local blocks = {
   ["block:me"] = { session = "s:me", tab = "Chief" },
   ["block:peer"] = { session = "s:me", tab = "Helper" },
@@ -53,7 +54,7 @@ local function server(name)
 end
 local servers
 local function reset()
-  calls, ensured, renames, ensure_error = {}, 0, 0, nil
+  calls, renames = {}, 0
   os.execute("rm -rf " .. quote(tmp))
   servers = { [""] = server("local"), ws = server("ws") }
   rex = {
@@ -87,19 +88,20 @@ local function outbox_files()
   p:close()
   return names
 end
-local queued_at_ensure
 dofile = function(path)
   if path:match("/lib%.lua$") then return lib end
-  if path:match("/postman%.lua$") then
-    return { ensure = function()
-      ensured = ensured + 1
-      queued_at_ensure = #outbox_files()
-      if ensure_error then error(ensure_error, 0) end
-    end }
-  end
   return real_dofile(path)
 end
-local mail = real_dofile("skills/rex-teams/scripts/mail.lua")
+local mail = real_dofile("skills/rex-teams/scripts/postman.lua").mail
+-- block:me's request, as send.lua makes it: a new ID and its block. The
+-- postman makes the outbox when it starts.
+local function post(o)
+  os.execute("mkdir -p " .. quote(root .. "/outbox"))
+  local args = { id = lib.id(), from = "block:me" }
+  for k, v in pairs(o) do args[k] = v end
+  local r = mail.post(args)
+  return r.id, r.name, r.block
+end
 
 local n, failed = 0, 0
 local function trial(name, f)
@@ -110,7 +112,7 @@ local function trial(name, f)
   print((ok and "ok " or "not ok ") .. n .. " - " .. name .. (ok and "" or ": " .. tostring(err)))
 end
 local function fails(text, o)
-  local ok, err = pcall(mail.post, o)
+  local ok, err = pcall(post, o)
   assert(not ok and tostring(err):find(text, 1, true), tostring(err))
   local f = io.open(root .. "/outbox")
   local files = 0
@@ -120,8 +122,9 @@ local function fails(text, o)
     for _ in p:lines() do files = files + 1 end
     p:close()
   end
-  assert(files == 0 and ensured == 0, "a refused message was queued")
+  assert(files == 0, "a refused message was queued")
 end
+local function ends(s, suffix) return s:sub(-#suffix) == suffix end
 local function only()
   local p = io.popen("ls " .. quote(root .. "/outbox"))
   local names = {}
@@ -135,34 +138,29 @@ local function only()
   return msg
 end
 
-trial("the postman is woken, then the message is queued as one file, atomically", function()
-  local id, name = mail.post({ to = "Helper", text = "hi" })
-  assert(id:match("^%d+%-%a%a%a%a$") and name == "Helper", id .. " " .. name)
+trial("the message is queued as one file, atomically, named by the sender's ID", function()
+  local id, name = post({ to = "Helper", text = "hi" })
+  assert(id:match("^%d+%-%a+$") and name == "Helper", id .. " " .. name)
   local msg = only()
   assert(msg.id == id and msg.text == "hi" and msg.to.block == "block:peer" and msg.to.name == "Helper")
   assert(msg.from.block == "block:me" and msg.to.host == nil)
   -- The postman looks the session up at delivery, so none is saved.
   assert(msg.to.session == nil and msg.from.session == nil, "a session was saved")
   assert(msg.head:find("[from Chief · msg " .. id .. ", who can't see this screen. Reply by running: rex do ", 1, true) == 1, msg.head)
-  assert(msg.head:find("block='block:me' message='<reply>'] $"), msg.head)
-  assert(renames == 1 and ensured == 1 and queued_at_ensure == 0, "queued before the postman was woken")
+  assert(ends(msg.head, " host='id-mac' block='block:me' message='<reply>'] "), msg.head)
+  assert(renames == 1, renames .. " renames")
 end)
-trial("when the postman doesn't start, post raises and nothing is queued, so sending again doesn't double it", function()
-  ensure_error = "the postman didn't start: boom"
-  local ok, err = pcall(mail.post, { to = "Helper", text = "hi" })
-  assert(not ok and err == "the postman didn't start: boom", tostring(err))
-  local names = outbox_files()
-  assert(#names == 0, "a message whose post raised was queued: " .. table.concat(names, " "))
-  ensure_error = nil
-  mail.post({ to = "Helper", text = "hi" })
-  assert(only().text == "hi")
+trial("an ID that isn't the sender's lib.id() is refused, so no request names a path", function()
+  for _, id in ipairs({ 7, "../x", "1-a/b", "1-a.json", "" }) do
+    fails("the message has no valid ID", { id = id, to = "Helper", text = "hi" })
+  end
 end)
 trial("post never types into the receiver", function()
-  mail.post({ to = "Helper", text = "hi" })
+  post({ to = "Helper", text = "hi" })
   for _, c in ipairs(calls) do assert(not c:find("block.event"), c) end
 end)
 trial("the address is resolved once, at post", function()
-  mail.post({ to = "Helper", text = "hi" })
+  post({ to = "Helper", text = "hi" })
   local n = 0
   for _, c in ipairs(calls) do if c == "local target.resolve" then n = n + 1 end end
   assert(n == 2, "want one lookup for the receiver and one for the sender, got " .. n)
@@ -172,7 +170,7 @@ for _, row in ipairs({
   { "an empty message", { to = "Helper", text = "" }, "the message is empty" },
   { "a blank message", { to = "Helper", text = "   " }, "the message is empty" },
   { "a blank address", { to = "  ", text = "hi" }, "block= is empty. Say who the message is for" },
-  { "an unknown block", { to = "Nobody", text = "hi" }, "block Nobody: not found" },
+  { "an unknown block", { to = "Nobody", text = "hi" }, "block Nobody not found. See the names with team.lua" },
   { "an unknown host", { to = "Builder", host = "nope", text = "hi" }, 'no host named "nope"' },
   { "a missing file", { to = "Helper", text = "hi", files = { "a.md", "gone.md" } }, "file gone.md: missing" },
   { "two files with one name to another host", { to = "Builder", host = "ws", text = "hi", files = { "a.md", "x/a.md" } }, "two files are named a.md" },
@@ -180,7 +178,7 @@ for _, row in ipairs({
   trial("refused before anything is queued: " .. row[1], function()
     fails(row[3], row[2])
     -- A plain sentence, without the script's file and line.
-    local _, err = pcall(mail.post, row[2])
+    local _, err = pcall(post, row[2])
     assert(not tostring(err):find("%.lua:%d"), err)
   end)
 end
@@ -188,36 +186,40 @@ trial("an unknown host fails with no calls on this host", function()
   fails('no host named "nope"', { to = "Builder", host = "nope", text = "hi" })
   assert(#calls == 0, table.concat(calls, ", "))
 end)
-trial("files on this host are named where they are, and not copied", function()
-  mail.post({ to = "Helper", text = "see", files = { "a.md", "/abs/b" } })
+trial("R9 files on this host are named where they'll land in the receiver's inbox, and copied at delivery", function()
+  local id = post({ to = "Helper", text = "see", files = { "a.md", "/abs/b" } })
   local msg = only()
-  assert(msg.text == "see [files: /w/a.md, /abs/b]" and msg.files == nil, msg.text)
+  local folder = root .. "/inbox/peer/" .. id
+  assert(msg.text == "see [files: " .. folder .. "/a.md, " .. folder .. "/b; you can remove " .. folder .. " once you've read them]", msg.text)
+  assert(msg.files[1] == "/w/a.md" and msg.files[2] == "/abs/b" and #msg.files == 2)
 end)
 trial("files for another host are named where they'll land, and copied at delivery", function()
-  local id = mail.post({ to = "Builder", host = "ws", text = "see", files = "a.md" })
+  local id = post({ to = "Builder", host = "ws", text = "see", files = "a.md" })
   local msg = only()
   local folder = "/home/far/.local/state/rex-teams/inbox/far/" .. id
   assert(msg.text == "see [files: " .. folder .. "/a.md; you can remove " .. folder .. " once you've read them]", msg.text)
   assert(msg.files[1] == "/w/a.md" and #msg.files == 1)
   assert(msg.to.host == "ws" and msg.to.block == "block:far")
-  assert(msg.head:find("[from Chief on mac (Rex host id-mac) · msg " .. id .. ", who can't see this screen.", 1, true) == 1, msg.head)
+  -- One header on every host: it names this host by ID.
+  assert(msg.head:find("[from Chief · msg " .. id .. ", who can't see this screen. Reply by running: rex do ", 1, true) == 1, msg.head)
+  assert(ends(msg.head, " host='id-mac' block='block:me' message='<reply>'] "), msg.head)
 end)
 trial("an alarm to yourself is headed as one, with its time", function()
-  mail.post({ to = "block:me", text = "check CI", at = 1795671120 })
+  post({ to = "block:me", text = "check CI", at = 1795671120 })
   local msg = only()
   assert(msg.head == "[alarm you set · msg " .. msg.id .. "] " and msg.at == 1795671120 and not msg.every, msg.head)
 end)
-trial("a recurring alarm stores its interval exactly, and starts now", function()
+trial("a recurring alarm stores its interval exactly, and starts at the next whole second", function()
   local before = os.time()
-  mail.post({ to = "Helper", text = "tick", every = 10.5 })
+  post({ to = "Helper", text = "tick", every = 10.5 })
   local msg = only()
-  assert(msg.every == 10.5 and msg.start >= before and msg.start <= os.time() and msg.head:find("[from Chief · msg ", 1, true) == 1)
+  assert(msg.every == 10.5 and msg.start >= before + 1 and msg.start <= os.time() + 1 and msg.head:find("[from Chief · msg ", 1, true) == 1)
 end)
 trial("any positive interval is taken, however short", function()
-  mail.post({ to = "Helper", text = "tick", every = 0.5 })
+  post({ to = "Helper", text = "tick", every = 0.5 })
   assert(only().every == 0.5)
 end)
-trial("list reads the queue oldest first, filters by receiver, and skips a file removed since it was listed", function()
+trial("list reads the queue oldest first, and skips a file removed since it was listed", function()
   local here = mail.list
   os.execute("mkdir -p " .. quote(root .. "/outbox"))
   local function full(m)
@@ -235,8 +237,6 @@ trial("list reads the queue oldest first, filters by receiver, and skips a file 
   end
   local all = here()
   assert(#all == 2 and all[1].id == "100-aaaa" and all[2].id == "200-bbbb")
-  local one = here({ block = "block:far", host = "ws" })
-  assert(#one == 1 and one[1].id == "100-aaaa")
   -- A file that isn't JSON was edited by hand: one clear error names it.
   lib.write(root .. "/outbox/100-aaaa.json", "nope")
   local ok, err = pcall(here)
@@ -257,7 +257,7 @@ trial("notices to one sender in one second are listed in the order they were wri
   local ok, err = pcall(function()
     local sender = { block = "block:me" }
     for i = 1, 20 do mail.notice(sender, "n" .. i) end
-    local got = mail.list({ block = "block:me" })
+    local got = mail.list()
     assert(#got == 20, #got)
     assert(got[1].notice == nil and got[1].head == "[rex-teams postman · msg " .. got[1].id .. "] ", "a notice carries a notice field")
     for i, msg in ipairs(got) do assert(msg.text == "n" .. i, "notice " .. i .. " is " .. msg.text) end
@@ -265,7 +265,7 @@ trial("notices to one sender in one second are listed in the order they were wri
   os.time = real_time
   assert(ok, err)
 end)
-trial("posts in one second to a receiver on another host are numbered in the order sent", function()
+trial("posts in one second are numbered in the order the postman takes them", function()
   os.execute("mkdir -p " .. quote(root .. "/outbox"))
   rex.call = function(method, args)
     if method == "block.method" and args.method == "list_dir" and args.args.path == root .. "/outbox" then
@@ -278,28 +278,12 @@ trial("posts in one second to a receiver on another host are numbered in the ord
   local real_time = os.time
   os.time = function() return 1000 end
   local ok, err = pcall(function()
-    for i = 1, 3 do mail.post({ to = "Builder", host = "ws", text = "part " .. i }) end
-    local got = mail.list({ block = "block:far", host = "ws" })
+    for i = 1, 3 do post({ to = "Builder", host = "ws", text = "part " .. i }) end
+    local got = mail.list()
     assert(#got == 3, #got)
-    for i, msg in ipairs(got) do assert(msg.seq == i - 1 and msg.text == "part " .. i, "part " .. i .. " is " .. msg.text .. ", seq " .. msg.seq) end
+    for i, msg in ipairs(got) do assert(msg.text == "part " .. i, "part " .. i .. " is " .. msg.text .. ", seq " .. msg.seq) end
   end)
   os.time = real_time
-  assert(ok, err)
-end)
-trial("a post never replaces a queued file, even when the time and letters repeat", function()
-  local real_time, real_random = os.time, math.random
-  -- Two posts in one second draw the same four letters, then other ones.
-  local letters = { 97, 97, 97, 97, 97, 97, 97, 97, 98, 98, 98, 98 }
-  os.time = function() return 1000 end
-  math.random = function() return table.remove(letters, 1) or 99 end
-  local ok, err = pcall(function()
-    local a = mail.post({ to = "Helper", text = "first" })
-    local b = mail.post({ to = "Helper", text = "second" })
-    assert(a ~= b, "both posts got " .. a)
-    local names = outbox_files()
-    assert(#names == 2, "want two queued files, got " .. table.concat(names, " "))
-  end)
-  os.time, math.random = real_time, real_random
   assert(ok, err)
 end)
 trial("a write of a file someone deleted doesn't bring it back", function()

@@ -1,5 +1,5 @@
 -- Run from the repo root with `luajit tests/pane.lua` or `lua5.1 tests/pane.lua`.
--- pane.lua through a mock Rex: whether a pane exists, the events type sends,
+-- The postman's pane calls (postman.pane) through a mock Rex: whether a pane exists, the events type sends,
 -- and where attach copies files. Nothing reads the screen.
 local json = dofile("tests/lib/json.lua")
 
@@ -25,7 +25,10 @@ local function server(name, blocks)
     if method == "block.method" and args.method == "process" then
       return blocks[args.block_id].process or { foreground = { pid = 1, name = "sh" } }
     end
-    if method == "block.method" and args.method == "list_dir" then return { status = "ok", path = args.args.path:gsub("^~", "/home/far") } end
+    if method == "block.method" and args.method == "list_dir" then
+      -- A message's own inbox folder is new.
+      return { status = args.args.path:find("/inbox/") and "missing" or "ok", path = args.args.path:gsub("^~", "/home/far") }
+    end
     if method == "block.event" then
       if fail == args.event.type then return nil, "block.event: timed out" end
       events[#events + 1] = { server = name, session = args.session_id, block = args.block_id, event = args.event }
@@ -43,7 +46,7 @@ local function reset(blocks, remote)
     server = function(label) if not servers[label] or label == "" then error('rex.server: no host named "' .. label .. '"', 0) end return servers[label] end }
 end
 reset({})
-local pane = dofile("skills/rex-teams/scripts/pane.lua")
+local pane = dofile("skills/rex-teams/scripts/postman.lua").pane
 
 local n, failed = 0, 0
 local function trial(name, f)
@@ -130,7 +133,7 @@ trial("files for a pane whose tab moved go to the session it's in now", function
   end
   local addr = { host = "ws", block = "b:far" }
   far["b:far"].session = "s:new"
-  local ok, err = pcall(pane.attach, addr, { "/tmp/x" }, "1-abcd")
+  local ok, err = pcall(pane.attach, addr, { "/tmp/x" }, "/home/far/.local/state/rex-teams/inbox/far/1-abcd")
   assert(ok, tostring(err))
   assert(#copies == 1 and copies[1] == "-S ws cp -s s:new", "files went to " .. table.concat(copies, "; "))
   assert(calls[#calls] == "ws block.method list_dir", "the receiver's inbox wasn't checked in s:new: " .. table.concat(calls, ", "))

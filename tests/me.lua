@@ -39,7 +39,7 @@ trial("a stale REX_SESSION is ignored", function()
 end)
 trial("a pane Rex can't find is an error, even with REX_SESSION set", function()
   env = { REX_BLOCK = "block:gone", REX_SESSION = "session:old" }
-  fails("block block:gone: not found")
+  fails("block block:gone not found")
 end)
 trial("outside Rex: a clear error and no lookup", function()
   env = { REX_BLOCK = false, REX_SESSION = "session:old" }
