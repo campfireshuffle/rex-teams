@@ -11,11 +11,12 @@ This is an unofficial community skill. Superlogical doesn't make it, so report b
 > [!TIP]
 > I expect Rex to do this better itself one day. When it does, delete the skill.
 
-Rex already gives agents what this skill needs: tabs and terminal input. `rex-teams` adds habits on top. It tells a subagent how to report back, and it starts every message with the command for replying. Messages are typed into the other agent's terminal, so nobody polls.
+Rex already gives agents what this skill needs: tabs and terminal input. `rex-teams` does two things: 
+1. It runs a "postman" relay inside Rex which delivers messages between agents
+2. It sets up conventions for how agents should call and respond
+See [ARCHITECTURE.md](ARCHITECTURE.md) to learn more.
 
-One postman per Rex host delivers the messages. The scripts agents run hand it their requests over Rex and write no files, so they work inside an agent's sandbox. The postman is the only writer. It keeps everything in `~/.local/state/rex-teams` (`%LOCALAPPDATA%\rex-teams` on Windows) and cleans up after closed panes. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
-
-## Install
+## Installation
 
 ```sh
 npx skills add -g campfireshuffle/rex-teams
@@ -25,7 +26,9 @@ Requirements:
 - Rex 0.1.0-preview.25 or later
 - `sha256sum` (macOS 15+ or coreutils) on macOS and Linux.
 
-To bring the postman back after Rex restarts, add this line to Rex's `init.lua`, with your skill folder's path, and run `rex config reload`:
+### Optional 
+
+Rex Teams integrates with Rex's [resume](https://www.superlogical.com/rex/docs/customize/resume-rules) feature to resume alarms after a restart. You can set this up by adding this line to Rex's `init.lua`, replacing `<skill>` with your skill folder's path, and then running `rex config reload`:
 
 ```lua
 rex.set("resume.trust.rex-teams", { command = { "rex", "do", rex.match.under("<skill>/scripts") }, flags = { ["--args"] = { "keep", values = 1 } } })
