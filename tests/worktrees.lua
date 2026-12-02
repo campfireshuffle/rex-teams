@@ -1,6 +1,9 @@
 -- Run from the repo root with `lua5.1 tests/worktrees.lua` or `rex do tests/worktrees.lua`.
 -- Rex calls are mocked; Git fixtures are real and never touch the user's checkout.
 local native_exec = rex and rex.exec
+-- A subagent running this has its own REX_TEAMS_DEPTH; spawn must see none.
+local real_getenv = os.getenv
+os.getenv = function(name) if name ~= "REX_TEAMS_DEPTH" then return real_getenv(name) end end
 local function quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 local function read(path)
   local f = assert(io.open(path))
@@ -160,7 +163,7 @@ check("spawn marks linked worktree and prints branch/path", function()
   assert(not output:find("task: fix-auth (w)", 1, true))
   assert(moves[#moves].before_window_id == "window:other")
   local kickoff = created[#created].layout.options.command[4]
-  assert(kickoff:find("Work in " .. linked .. "/nested folder, a linked worktree at " .. canonical .. " on branch agents/fix-auth at launch.", 1, true), kickoff)
+  assert(kickoff:find("Work in " .. linked .. "/nested folder. It's a linked worktree on branch agents/fix-auth.", 1, true), kickoff)
   assert(kickoff:find("You can't start subagents.", 1, true), kickoff)
   assert(kickoff:find("STATUS: SUMMARY", 1, true), kickoff)
   assert(read(lib.dir .. "report.md"):find("don't remove the worktree", 1, true))

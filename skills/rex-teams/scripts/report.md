@@ -13,7 +13,7 @@ When you finish, or when you are stuck on a question only the parent or user can
 - Put exactly one of `completed`, `failed` or `blocked` in place of STATUS.
 - Put a short summary in place of SUMMARY: what you did, how you verified it, and any question you need answered. For worktree tasks, add the branch (or detached HEAD), commits, uncommitted changes, and what the parent needs to integrate.
 - Keep the message to one line. If the report needs more, write it to a file in your own checkout and add `file=PATH` to the command. Don't commit that file.
-- Leave the rest of the message as it is. It tells the parent how to close your tab.
+- Leave the part marked "For my parent" as it is. It's for the parent, not you: it tells the parent how to close your tab.
 - If the command is blocked, report the error; ask for a way around it only if your setup allows that.
 
 Then stop and wait. The parent or the user may send follow-ups into this terminal. Handle each one, then report again the same way.

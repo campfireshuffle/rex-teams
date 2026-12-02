@@ -118,9 +118,10 @@ function mail.post(o)
       local name = need(file:match("([^/]+)/*$"), "file " .. file .. " is the root folder, which can't be sent")
       need(not names[name], "two files are named " .. name .. ". Send them in separate messages")
       names[name] = true
-      landed[#landed + 1] = inbox .. "/" .. name
+      landed[#landed + 1] = name
     end
-    text = text .. " [files: " .. table.concat(landed, ", ") .. "; you can remove " .. inbox .. " once you've read them]"
+    -- Before the text, so a report still ends with its close command.
+    text = "[files in " .. inbox .. ": " .. table.concat(landed, ", ") .. "; delete that folder once you've read them] " .. text
   end
   local head
   if (o.at or o.every) and block == from_block then

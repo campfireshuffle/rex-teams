@@ -35,15 +35,18 @@ local report = lib.dir .. "report.md"
 local nesting = depth > 0
   and ("You may start subagents of your own with the rex-teams skill, up to " .. depth .. " level(s) below you. Report only after they have reported to you.")
   or "Do this task yourself. You can't start subagents."
-local close = "rex block close -s " .. session .. " "
-local notify = lib.send_command(me, tostring(a.name) .. " STATUS: SUMMARY. If it's completed and checks out, close my tab: " .. close)
-  .. '"$REX_BLOCK"' .. lib.quote(". Then wait for any other subagents you started.")
+-- The close command is the parent's, so the report marks it as such: a
+-- child reads an unmarked step in its kickoff as its own.
+local notify = lib.send_command(me, tostring(a.name) .. " STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s " .. session .. " ")
+  .. '"$REX_BLOCK"'
+local checkout = ""
+if worktree then
+  checkout = " It's a linked worktree on " .. (worktree.branch == "detached HEAD" and "a detached HEAD." or "branch " .. worktree.branch .. ".")
+end
 -- The rule goes first: Rex's own skill tells agents to name their session,
 -- and a subagent may do so before reading on.
 local kickoff = "You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read " .. task .. " for your task and " .. report .. " for how to report back."
-kickoff = kickoff .. " Work in " .. dir.path
-  .. (worktree and (", a linked worktree at " .. worktree.path .. " on branch " .. worktree.branch .. " at launch") or "")
-  .. ". " .. nesting .. " Report with: " .. notify
+kickoff = kickoff .. " Work in " .. dir.path .. "." .. checkout .. " " .. nesting .. " Report with: " .. notify
 
 local argv, placed = { "env", "REX_TEAMS_DEPTH=" .. depth }, false
 for word in tostring(a.command):gmatch("%S+") do
