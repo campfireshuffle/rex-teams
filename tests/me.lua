@@ -11,7 +11,9 @@ rex = { call = function(method, args)
   if method == "session.attach" then return {} end
   if method == "session.view" then
     return { windows = {
-      { label = "Solo", layers = { { blocks = { { block_id = "block:solo", label = "Pane" } } } } },
+      { label = "Solo", layers = { { blocks = { { block_id = "block:solo", label = "shell" } } } } },
+      -- A pane pulled out into its own tab: Rex gives the tab a default label.
+      { label = "Window 89abcdef", layers = { { blocks = { { block_id = "block:out", label = "\226\128\139↳ docs" } } } } },
       { label = "Split", layers = { { blocks = { { block_id = "block:left", label = "Left" } } },
         { blocks = { { block_id = "block:right", label = "shell" } } } } },
     } }
@@ -51,8 +53,8 @@ trial("an empty REX_BLOCK is refused, not looked up: Rex reads an empty query as
   fails("run this inside a Rex terminal")
   assert(calls == 0)
 end)
-trial("lib.name: a labelled pane in a split tab, else the tab, else the block ID", function()
-  local want = { ["block:solo"] = "Solo", ["block:left"] = "Left", ["block:right"] = "Split", ["block:gone"] = "block:gone" }
+trial("lib.name: a block's own label wherever it lives, else its tab's, else the block ID", function()
+  local want = { ["block:solo"] = "Solo", ["block:out"] = "\226\128\139↳ docs", ["block:left"] = "Left", ["block:right"] = "Split", ["block:gone"] = "block:gone" }
   for block, name in pairs(want) do
     assert(lib.name("session:now", block) == name, block .. " is " .. tostring(lib.name("session:now", block)))
   end

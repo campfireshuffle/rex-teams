@@ -169,3 +169,13 @@ kickoff-repeats-cwd | skills/rex-teams/scripts/spawn.lua | checkout = " It's a l
 kickoff-detached-branch | skills/rex-teams/scripts/spawn.lua | (worktree.branch == "detached HEAD" and "a detached HEAD." or | (false and "a detached HEAD." or | tests/spawn.lua | the kickoff would say "on branch detached HEAD"
 files-after-text | skills/rex-teams/scripts/postman.lua | text = "[files in " .. inbox | text = text .. " [files in " .. inbox | tests/mail.lua | a report's files would come after its close command, so the parent's step isn't last
 files-full-paths | skills/rex-teams/scripts/postman.lua | landed[#landed + 1] = name | landed[#landed + 1] = inbox .. "/" .. name | tests/mail.lua | the files trailer would repeat the folder for every file
+
+# panes and tabs are the same to the skill: a block's own label is its name (decision 015)
+split-wrong-side | skills/rex-teams/scripts/spawn.lua | below = { "vertical", "after" } | below = { "vertical", "before" } | tests/spawn.lua | split=below would open the pane above the parent
+split-any-side | skills/rex-teams/scripts/spawn.lua | lib.need(not a.split or split, "split must be right, left, above, or below") | | tests/spawn.lua | a misspelt side would quietly open a tab instead of refusing
+split-in-tab | skills/rex-teams/scripts/spawn.lua | if split then\n  created | if false then\n  created | tests/spawn.lua | split= would be ignored and the subagent open in a tab
+name-by-tab | skills/rex-teams/scripts/lib.lua | return block.label ~= "shell" and block.label or tab.label or "" | return tab.label or "" | tests/me.lua | a pane pulled out into its own tab would go by Rex's "Window …" label, not its name
+tab-pane-unlabelled | skills/rex-teams/scripts/spawn.lua | label = label,\n | label = split and label or nil,\n | tests/spawn.lua | a tab child moved into a split would show as "shell" and lose its name
+level-by-tab | skills/rex-teams/scripts/spawn.lua | parent, parent_level = i, level(lib.label(tab, b)) | parent, parent_level = i, level(tab.label) | tests/spawn.lua | a pane subagent's children would show at the top level, not under it
+order-by-tab | skills/rex-teams/scripts/spawn.lua | level(lib.label(windows[next_tab], windows[next_tab].blocks[1])) > parent_level | level(windows[next_tab].label) > parent_level | tests/spawn.lua | a new tab would land before a pulled-out subagent pane, splitting the parent from its children
+kickoff-pane-rename | skills/rex-teams/scripts/spawn.lua | or your tab or pane, even | or your tab, even | tests/spawn.lua | a pane subagent could rename its pane, and lose the ↳ that marks it as a subagent

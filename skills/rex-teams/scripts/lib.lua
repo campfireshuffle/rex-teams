@@ -101,7 +101,7 @@ end
 
 -- The session, attached, and full ID of the block NAME names on HOST
 -- (decision 014 item 6): a block ID, its last 6+ characters, or a name as team.lua shows
--- it, a pane's label or a one-pane tab's label. Like team.lua, it looks
+-- it, a block's label or a one-pane tab's label. Like team.lua, it looks
 -- first where team.lua looks for CALLER, a full block ID: in the caller's
 -- session with no HOST, or in every session on HOST. Only then does it look
 -- in this host's other sessions. An ambiguous name lists the choices; a
@@ -176,15 +176,20 @@ function lib.attach(session, host)
   lib.call("session.attach", { session_id = session }, host)
 end
 
--- Every block in a session, with its name. An agent goes by its pane's
--- label in a split tab, and by its tab's label otherwise. Rex labels an
--- unnamed pane "shell".
+-- The name of BLOCK in TAB: its own label, wherever it lives, so a pane
+-- pulled out into a tab or a tab moved into a split keeps its name
+-- (decision 015). Rex labels an unnamed pane "shell"; that one goes by its
+-- tab's label.
+function lib.label(tab, block)
+  return block.label ~= "shell" and block.label or tab.label or ""
+end
+
+-- Every block in a session, with its name.
 function lib.blocks(session, host)
   local out = {}
   for _, tab in ipairs(lib.tabs(session, host)) do
     for _, block in ipairs(tab.blocks) do
-      local pane = #tab.blocks > 1 and block.label ~= "shell" and block.label
-      out[#out + 1] = { id = block.block_id, name = pane or tab.label or "" }
+      out[#out + 1] = { id = block.block_id, name = lib.label(tab, block) }
     end
   end
   return out

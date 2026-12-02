@@ -78,7 +78,7 @@ end
 trial("the kickoff names the parent's task file and the skill's report.md, and carries the rest", function()
   local k = kickoff(select(2, spawned(base)))
   -- A subagent acts on its kickoff before it reads any skill, so the rule must be there.
-  assert(k:find("Don't rename the Rex session or your tab, even when Rex asks you to name your session.", 1, true), k)
+  assert(k:find("Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session.", 1, true), k)
   assert(k:find("Read /checkout/task.md for your task and " .. lib.dir .. "report.md for how to report back.", 1, true), k)
   assert(k:find("Work in /checkout.", 1, true), k)
   assert(k:find("You can't start subagents.", 1, true), k)
@@ -86,7 +86,7 @@ trial("the kickoff names the parent's task file and the skill's report.md, and c
 end)
 -- The kickoff, as the child reads it, for each kind of checkout and depth.
 local function exact(checkout, nesting)
-  return "You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read /checkout/task.md for your task and "
+  return "You are a subagent. Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. Read /checkout/task.md for your task and "
     .. lib.dir .. "report.md for how to report back. Work in /checkout." .. checkout .. " " .. nesting .. " Report with: "
     .. lib.send_command("block:parent", "docs STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s session:parent ") .. '"$REX_BLOCK"'
 end
@@ -178,8 +178,10 @@ end)
 trial("the tab moves after the parent and the subagents already under it", function()
   local windows = {
     { window_id = "window:parent", label = "pm", layers = { { blocks = { { block_id = "block:parent" } } } } },
-    { window_id = "window:kid", label = "\226\128\139↳ kid", layers = { { blocks = {} } } },
-    { window_id = "window:other", label = "eng", layers = { { blocks = {} } } },
+    { window_id = "window:kid", label = "\226\128\139↳ kid", layers = { { blocks = { { block_id = "block:kid", label = "shell" } } } } },
+    -- A subagent pane pulled out into its own tab still counts as under the parent.
+    { window_id = "window:out", label = "Window 89abcdef", layers = { { blocks = { { block_id = "block:out", label = "\226\128\139↳ out" } } } } },
+    { window_id = "window:other", label = "eng", layers = { { blocks = { { block_id = "block:eng", label = "shell" } } } } },
   }
   local _, by = spawned(base, { windows = windows })
   assert(by["session.move_window"] and by["session.move_window"].before_window_id == "window:other")
@@ -209,5 +211,21 @@ trial("split=below opens a pane beside the parent, in the background, labelled a
   assert(s.anchor_id == "block:parent" and s.direction == "vertical" and s.side == "after" and s.focus == false)
   assert(s.layout.label == "\226\128\139↳ docs", s.layout.label)
 end)
+trial("the tab's pane carries the label too, so the child keeps its name when moved into a split", function()
+  local w = select(2, spawned(base))["session.new_window"]
+  assert(w.layout.label == w.window_label, tostring(w.layout.label))
+end)
+for _, case in ipairs({
+  { "a pane in a teammate's tab", "pm", "\226\128\139↳ lead" },
+  { "a pane pulled out into its own tab", "Window 89abcdef", "\226\128\139↳ lead" },
+}) do
+  trial("a subagent in " .. case[1] .. " indents its own children one level more", function()
+    local windows = {
+      { window_id = "window:parent", label = case[2], layers = { { blocks = { { block_id = "block:parent", label = case[3] } } } } },
+    }
+    local _, by = spawned(with({ split = "right" }), { windows = windows })
+    assert(by["session.new_split"].layout.label == "\226\128\139    ↳ docs", by["session.new_split"].layout.label)
+  end)
+end
 dofile = real_dofile
 print("Passed " .. trials .. " spawn mock trials.")

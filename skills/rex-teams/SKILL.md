@@ -10,7 +10,7 @@ description: Work with other agents inside Rex. Start Claude, Codex, Pi or other
 
 Run the scripts with `rex do <skill>/scripts/<name>.lua key=value …`. Each prints `<what happened>: <id or name>`, often with `; <next step>`. `send.lua` hands a one-line message to the postman and returns. The postman, one per Rex host, types it into the other agent's terminal at once, even mid-turn, so nobody polls. Every message starts with a header that names the sender and gives the command to reply.
 
-Don't rename the Rex session or your tab, even when Rex asks you to name your session. They belong to the user, and labels are how agents find each other.
+Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. They belong to the user, and labels are how agents find each other.
 
 ## Subagents
 
@@ -59,7 +59,7 @@ Closing a tab leaves its worktree. Keep it until its changes are reviewed and in
 
 While the child is open, send it more work with its `message it with:` command, or find it with `team.lua`. It reports again the same way.
 
-If you closed it, find its saved conversation, which starts with its kickoff: `You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read <task file> for your task and <skill>/scripts/report.md for how to report back.` Work out that CLI's resume command, write the follow-up to a new task file, and spawn again with `command="<resume command>"`. Use the kept worktree as `cwd` if the work needs its changes. The new kickoff carries a new report command, with a new close command.
+If you closed it, find its saved conversation, which starts with its kickoff: `You are a subagent. Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. Read <task file> for your task and <skill>/scripts/report.md for how to report back.` Work out that CLI's resume command, write the follow-up to a new task file, and spawn again with `command="<resume command>"`. Use the kept worktree as `cwd` if the work needs its changes. The new kickoff carries a new report command, with a new close command.
 
 ## Teammates
 

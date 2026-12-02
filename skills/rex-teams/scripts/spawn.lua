@@ -54,7 +54,7 @@ if worktree then
 end
 -- The rule goes first: Rex's own skill tells agents to name their session,
 -- and a subagent may do so before reading on.
-local kickoff = "You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read " .. task .. " for your task and " .. report .. " for how to report back."
+local kickoff = "You are a subagent. Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. Read " .. task .. " for your task and " .. report .. " for how to report back."
 kickoff = kickoff .. " Work in " .. dir.path .. "." .. checkout .. " " .. nesting .. " Report with: " .. notify
 
 local argv, placed = { "env", "REX_TEAMS_DEPTH=" .. depth }, false
@@ -71,19 +71,17 @@ local function level(label)
   return indent and #indent / 4 + 1 or 0
 end
 local windows = lib.tabs(session)
-local parent, parent_pane
+local parent, parent_level = nil, 0
 for i, tab in ipairs(windows) do
   for _, b in ipairs(tab.blocks) do
-    if b.block_id == me then parent, parent_pane = i, b.label end
+    if b.block_id == me then parent, parent_level = i, level(lib.label(tab, b)) end
   end
 end
--- A subagent in a pane carries its ↳ on the pane, not the tab.
-local parent_level = parent and math.max(level(windows[parent].label), level(parent_pane)) or 0
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
 local layout = rex.layout.block{
   flavor = "com.superlogical.terminal.shell",
-  label = split and label or nil,
+  label = label,
   options = { command = argv, cwd = dir.path, exit = { on_completion = false } },
 }
 local created
@@ -102,7 +100,7 @@ local window, block = created.window_id, created.block_ids[1]
 -- the end, and the subagent still has everything it needs.
 if not split then
   local next_tab = (parent or #windows) + 1
-  while windows[next_tab] and level(windows[next_tab].label) > parent_level do
+  while windows[next_tab] and level(lib.label(windows[next_tab], windows[next_tab].blocks[1])) > parent_level do
     next_tab = next_tab + 1
   end
   if windows[next_tab] then
