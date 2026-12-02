@@ -234,10 +234,20 @@ local function beside(node, blocks, parent_label)
   return { { window_id = "window:parent", label = "pm", layers = { { blocks = blocks, layout = { split = {
     split_id = "split:0", direction = "horizontal", before = { block_id = "block:parent" }, after = node } } } } } }
 end
-trial("the first pane child splits the parent in half, on the side asked", function()
-  local s = select(2, spawned(with({ split = "left" }), { windows = beside({ block_id = "block:eng" }, { { block_id = "block:eng", label = "eng" } }) }))["session.new_split"]
-  assert(s.anchor_id == "block:parent" and s.direction == "horizontal" and s.side == "before" and s.ratio == 0.5)
-end)
+-- From a tab parent, and from a pane parent split from a teammate.
+for _, from in ipairs({
+  { "a tab", function() return { { window_id = "window:parent", label = "pm", layers = { { blocks = { { block_id = "block:parent", label = "shell" } } } } } } end, Z .. "↳ docs" },
+  { "a pane", function() return beside({ block_id = "block:eng" }, { { block_id = "block:eng", label = "eng" } }, Z .. "↳ lead") end, Z .. "    ↳ docs" },
+}) do
+  for _, case in ipairs({ { "right", "horizontal", "after" }, { "left", "horizontal", "before" }, { "below", "vertical", "after" }, { "above", "vertical", "before" } }) do
+    trial("the first split=" .. case[1] .. " child from " .. from[1] .. " halves the parent on that side", function()
+      local s = select(2, spawned(with({ split = case[1] }), { windows = from[2]() }))["session.new_split"]
+      assert(s.anchor_id == "block:parent" and s.direction == case[2] and s.side == case[3] and s.ratio == 0.5,
+        tostring(s.anchor_id) .. " " .. tostring(s.direction) .. " " .. tostring(s.side) .. " " .. tostring(s.ratio))
+      assert(s.layout.label == from[3], s.layout.label)
+    end)
+  end
+end
 trial("a second pane child stacks under the first, so the parent keeps its half", function()
   local s = select(2, spawned(with({ split = "right" }), { windows = beside({ block_id = "block:a" }, { { block_id = "block:a", label = Z .. "↳ a" } }) }))["session.new_split"]
   assert(s.anchor_id == "block:a" and s.direction == "vertical" and s.side == "after" and s.ratio == 0.5)
