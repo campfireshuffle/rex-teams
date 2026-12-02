@@ -80,10 +80,11 @@ end
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
 -- Pane children stack in one column beside the parent (a row for above
--- and below), in spawn order and equal shares, so the parent keeps half its
--- pane however many it starts (decision 015). The first splits the parent on
--- the side asked. If the other half of the parent's split holds only its
--- subagents, the next joins the end of that half instead.
+-- and below), in spawn order, so the parent keeps half its pane however many
+-- it starts (decision 015). The first splits the parent on the side asked.
+-- If the other half of the parent's split holds only deeper-indented panes,
+-- the next joins the end of that half instead, with an equal share of the
+-- stack as it is then. Closing one leaves the rest as Rex collapses them.
 local anchor, axis, side, ratio = me, split and split[1], split and split[2], 0.5
 local function half(node)
   local s = node.split

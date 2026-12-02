@@ -254,7 +254,7 @@ trial("a second pane child stacks under the first, so the parent keeps its half"
   s = select(2, spawned(with({ split = "below" }), { windows = beside({ block_id = "block:a" }, { { block_id = "block:a", label = Z .. "↳ a" } }) }))["session.new_split"]
   assert(s.anchor_id == "block:a" and s.direction == "vertical" and s.side == "after")
 end)
-trial("a third joins the stack at the end, with an equal share, not a teammate pane beside it", function()
+trial("a third joins the stack at the end, with an equal share of it when added, not a teammate pane beside it", function()
   local stack = { split = { split_id = "split:kids", direction = "vertical", before = { block_id = "block:a" }, after = { block_id = "block:b" } } }
   local windows = beside(stack, { { block_id = "block:a", label = Z .. "↳ a" }, { block_id = "block:b", label = Z .. "↳ b" }, { block_id = "block:eng", label = "eng" } })
   local layer = windows[1].layers[1]
