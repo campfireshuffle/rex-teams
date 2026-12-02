@@ -262,6 +262,18 @@ trial("a third joins the stack at the end, with an equal share of it when added,
   local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
   assert(s.anchor_id == "split:kids" and s.direction == "vertical" and s.side == "after" and math.abs(s.ratio - 2 / 3) < 1e-9, tostring(s.ratio))
 end)
+trial("after a child closes and leaves one child of its own, the next takes an equal half of the stack", function()
+  local windows = beside({ block_id = "block:g1" }, { { block_id = "block:g1", label = Z .. "    ↳ g1" } })
+  local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
+  assert(s.anchor_id == "block:g1" and s.direction == "vertical" and s.side == "after" and s.ratio == 0.5, tostring(s.ratio))
+  assert(s.layout.label == Z .. "↳ docs", s.layout.label)
+end)
+trial("after a child closes and leaves two children of its own, the next takes an equal third of the stack", function()
+  local stack = { split = { split_id = "split:orphans", direction = "vertical", before = { block_id = "block:g1" }, after = { block_id = "block:g2" } } }
+  local windows = beside(stack, { { block_id = "block:g1", label = Z .. "    ↳ g1" }, { block_id = "block:g2", label = Z .. "    ↳ g2" } })
+  local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
+  assert(s.anchor_id == "split:orphans" and s.direction == "vertical" and s.side == "after" and math.abs(s.ratio - 2 / 3) < 1e-9, tostring(s.ratio))
+end)
 trial("a pane subagent's own children stack beside it, not with a sibling's", function()
   -- The parent ↳ lead has its child ↳ a beside it; its sibling ↳ peer, below, has its own child ↳ p.
   local mine = { split = { split_id = "split:lead", direction = "horizontal", before = { block_id = "block:parent" }, after = { block_id = "block:a" } } }

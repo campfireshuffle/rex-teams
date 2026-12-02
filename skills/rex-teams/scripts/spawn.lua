@@ -91,8 +91,8 @@ local function half(node)
   if not s then return end
   if s.before.block_id == me then return s.after, s.direction end
   if s.after.block_id == me then return s.before, s.direction end
-  local node, across = half(s.before)
-  if node then return node, across end
+  local found, dir = half(s.before)
+  if found then return found, dir end
   return half(s.after)
 end
 local tab = split and parent and windows[parent]
@@ -101,16 +101,20 @@ for _, layer in ipairs(tab and tab.layers or {}) do
   if layer.layout and not stack then stack, across = half(layer.layout) end
 end
 if stack then
-  local labels, kids, others = {}, 0, 0
+  -- A branch is a pane at the shallowest level in the half: a child, or a
+  -- grandchild whose own parent has closed. Each branch holds one share.
+  local labels, branches, top, others = {}, 0, math.huge, 0
   for _, b in ipairs(tab.blocks) do labels[b.block_id] = level(lib.label(tab, b)) end
   local function count(node)
-    if node.split then return count(node.split.before), count(node.split.after) end
-    if labels[node.block_id] == parent_level + 1 then kids = kids + 1 end
-    if labels[node.block_id] <= parent_level then others = others + 1 end
+    if node.split then count(node.split.before); count(node.split.after); return end
+    local l = labels[node.block_id]
+    if l <= parent_level then others = others + 1
+    elseif l < top then top, branches = l, 1
+    elseif l == top then branches = branches + 1 end
   end
   count(stack)
   if others == 0 then
-    anchor, side, ratio = stack.block_id or stack.split.split_id, "after", kids / (kids + 1)
+    anchor, side, ratio = stack.block_id or stack.split.split_id, "after", branches / (branches + 1)
     axis = across == "horizontal" and "vertical" or "horizontal"
   end
 end

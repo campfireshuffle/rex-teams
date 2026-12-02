@@ -27,7 +27,7 @@ Don't rename the Rex session or your tab or pane, even when Rex asks you to name
 
    Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
 
-   If the user wants a pane, a split or the agent beside them, add `split=right` (or `left`, `above`, `below`) for a pane on that side. Later ones stack beside the first, and you keep half your pane.
+   If the user asks for a pane, a split or an agent beside you, add `split=right` (or `left`, `above`, `below`). Later pane children stack with the first, and you keep half your pane.
 
    Run spawns one after another, not in the background. The agents still work in parallel, and they stay in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you. For a long task, set a check-in alarm on yourself first.
