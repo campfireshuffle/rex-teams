@@ -5,7 +5,7 @@ description: Work with other agents inside Rex. Start Claude, Codex, Pi or other
 
 # Rex teams
 
-- **Subagents** are agents you start for a task, in `↳` tabs or panes next to yours. They report back, and you close them.
+- **Subagents** are agents you start for a task, in `↳` tabs or panes. They report back, and you close them.
 - **Teammates** are agents the user set up, in the other labeled tabs and panes of your session. They stay open.
 
 Run the scripts with `rex do <skill>/scripts/<name>.lua key=value …`. Each prints `<what happened>: <id or name>`, often with `; <next step>`. `send.lua` hands a one-line message to the postman and returns. The postman, one per Rex host, types it into the other agent's terminal at once, even mid-turn, so nobody polls. Every message starts with a header that names the sender and gives the command to reply.
@@ -25,9 +25,9 @@ Don't rename the Rex session or your tab or pane, even when Rex asks you to name
 
    `command` is split on spaces. Put `{prompt}` where the CLI takes its first prompt, as in `command="<agent> -i {prompt}"`. Without it, the prompt goes last.
 
-   Spawn opens a background tab labeled `↳ <name>` next to yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
+   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
 
-   If the user asks for a pane or split, add `split=right` (or `left`, `above`, `below`) for a pane on that side of yours. More stack beside the first; you keep half the window.
+   If the user wants a pane, a split or the agent beside them, add `split=right` (or `left`, `above`, `below`) for a pane on that side. Later ones stack beside the first, and you keep half your pane.
 
    Run spawns one after another, not in the background. The agents still work in parallel, and they stay in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you. For a long task, set a check-in alarm on yourself first.
@@ -51,9 +51,9 @@ A report is a message from the subagent: its name, `completed`, `failed` or `blo
 
 - `completed`: check the claims that matter, then run the close command, unless you expect a follow-up soon.
 - `blocked`: answer with the reply command in the header, or ask the user.
-- `failed`: tell the user, and leave the tab open.
+- `failed`: tell the user, and leave it open.
 
-Closing a tab leaves its worktree. Keep it until its changes are reviewed and integrated, or if spawning failed. Never force-remove uncommitted work. Before your final report, propose removing the worktrees you made and no longer need.
+Closing a subagent leaves its worktree. Keep it until its changes are reviewed and integrated, or if spawning failed. Never force-remove uncommitted work. Before your final report, propose removing the worktrees you made and no longer need.
 
 ### Follow up
 

@@ -114,7 +114,9 @@ A block matches by its ID, its last 6 or more characters, or a pane's label. tea
 Reply by running: rex do ~/'<path>/send.lua' host='<this host's ID>' block='<sender>' message='<reply>'
 ```
 
-**Spawn and report.** `spawn.lua` opens a background tab running the agent CLI with its task, checkout, whether it may start subagents, and how to report. The child reports with `send.lua`, so the report is an ordinary message. The parent checks it and closes the child's tab.
+**Spawn and report.** `spawn.lua` opens a background tab, or with `split=` a pane beside the parent, running the agent CLI with its task, checkout, whether it may start subagents, and how to report. The child reports with `send.lua`, so the report is an ordinary message. The parent checks it and closes the child.
+
+**Pane placement.** The first pane child splits the parent in half on the side asked. Later ones join the end of the other half of the split that directly holds the parent, if that half holds only deeper-indented panes, so they stack in one column (or row) in spawn order and the parent keeps half its pane. If that half holds a teammate or a sibling, the parent splits again, so a child never lands in a cousin's stack. Each new child takes an equal share of the stack when it's added; closing one leaves the others as Rex collapses its split. Spawn makes no resize calls.
 
 **Cross-host.** With `send.lua host=ws`, the postman here resolves the address on ws and keeps the message in this host's outbox. It delivers in this order: `exists`, then the copy of any files, then saving `pasted_at`, then `type`. Rex calls go through `rex.server("ws")`, and files go by `rex cp` into the inbox in ws's root. On this host, files are copied straight into this root's inbox.
 
