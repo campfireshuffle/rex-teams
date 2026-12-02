@@ -83,12 +83,40 @@ trial("the kickoff names the parent's task file and the skill's report.md, and c
   assert(k:find("You can't start subagents.", 1, true), k)
   assert(not k:find("prompt.md", 1, true) and not k:find("result.md", 1, true) and not k:find("close.md", 1, true), k)
 end)
-trial("the report command goes to the parent and carries the close command, with the child's block filled in by its shell", function()
+-- The kickoff, as the child reads it, for each kind of checkout and depth.
+local function exact(checkout, nesting)
+  return "You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read /checkout/task.md for your task and "
+    .. lib.dir .. "report.md for how to report back. Work in /checkout." .. checkout .. " " .. nesting .. " Report with: "
+    .. lib.send_command("block:parent", "docs STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s session:parent ") .. '"$REX_BLOCK"'
+end
+local alone = "Do this task yourself. You can't start subagents."
+local nested = "You may start subagents of your own with the rex-teams skill, up to 1 level(s) below you. Report only after they have reported to you."
+local function says_only_what_the_child_does(k)
+  -- The parent's steps once read as the child's own: "Then wait for any
+  -- other subagents you started", to a child that can't start any.
+  assert(not k:find("wait for any other subagents", 1, true), k)
+  -- The only step for the parent comes marked as the parent's.
+  local _, steps = k:gsub("checks out", "")
+  assert(steps == 1 and k:find("For my parent, if this is completed and checks out: rex block close", 1, true), k)
+  local _, n = k:gsub("/checkout[^/]", "")
+  assert(n == 1, "the kickoff names the cwd " .. n .. " times: " .. k)
+end
+for _, case in ipairs({
+  { "not a worktree, depth 0", nil, {}, "", alone },
+  { "not a worktree, depth 1", nil, { depth = 1 }, "", nested },
+  { "a linked worktree on a branch, depth 0", { path = "/checkout", branch = "feat/x" }, {}, " It's a linked worktree on branch feat/x.", alone },
+  { "a linked worktree on a branch, depth 1", { path = "/checkout", branch = "feat/x" }, { depth = 1 }, " It's a linked worktree on branch feat/x.", nested },
+  { "a linked worktree on a detached HEAD", { path = "/checkout", branch = "detached HEAD" }, {}, " It's a linked worktree on a detached HEAD.", alone },
+}) do
+  trial("the exact kickoff: " .. case[1], function()
+    local k = kickoff(select(2, spawned(with(case[3]), { worktree = case[2] })))
+    assert(k == exact(case[4], case[5]), "got:  " .. k .. "\nwant: " .. exact(case[4], case[5]))
+    says_only_what_the_child_does(k)
+  end)
+end
+trial("the report command's close command names the child's block, filled in by its shell", function()
   local k = kickoff(select(2, spawned(base)))
-  local notify = assert(k:match("Report with: (.*)$"), k)
-  local want = lib.send_command("block:parent", "docs STATUS: SUMMARY. If it's completed and checks out, close my tab: rex block close -s session:parent ")
-    .. '"$REX_BLOCK"' .. lib.quote(". Then wait for any other subagents you started.")
-  assert(notify == want, notify)
+  assert(k:sub(-#'session:parent \'"$REX_BLOCK"') == 'session:parent \'"$REX_BLOCK"', k)
 end)
 trial("report.md has nothing to fill in and asks for STATUS and SUMMARY, with a long report as file=", function()
   local f = assert(real_open("skills/rex-teams/scripts/report.md"))
@@ -143,7 +171,8 @@ trial("a worktree adds (w), prints its branch and path, and the kickoff names th
   local out, by = spawned(base, { worktree = { path = "/wt", branch = "feat/x" } })
   assert(by["session.new_window"].window_label:find("↳ docs (w)", 1, true))
   assert(out:find("branch: feat/x\n", 1, true) and out:find("worktree: /wt\n", 1, true), out)
-  assert(kickoff(by):find("Work in /checkout, a linked worktree at /wt on branch feat/x at launch.", 1, true), kickoff(by))
+  assert(kickoff(by):find("Work in /checkout. It's a linked worktree on branch feat/x.", 1, true), kickoff(by))
+  assert(not kickoff(by):find("/wt", 1, true), kickoff(by))
 end)
 trial("the tab moves after the parent and the subagents already under it", function()
   local windows = {

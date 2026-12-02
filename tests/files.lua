@@ -258,9 +258,9 @@ check("R9 same host: the files are copied into the receiver's inbox, with no rex
   assert(run({ block = "Helper", message = "see", file = { "a.md", src .. "/dir", "link.md" } }))
   deliver()
   assert(rexes() == 0, "same host ran rex cp")
-  local folder = assert(text():match("%[files: (.-)/a%.md, "), text())
+  local folder = assert(text():match("%[files in (.-): a%.md, "), text())
   assert(folder:match("^" .. root:gsub("%p", "%%%0") .. "/inbox/peer%-0000%-bbbb/%d+%-%a+$"), folder)
-  local want = "] see [files: " .. folder .. "/a.md, " .. folder .. "/dir, " .. folder .. "/link.md; you can remove " .. folder .. " once you've read them]"
+  local want = "] [files in " .. folder .. ": a.md, dir, link.md; delete that folder once you've read them] see"
   assert(text():sub(-#want) == want, text())
   -- Read from the receiver's inbox: the sender's files can change or go.
   local f = assert(io.open(folder .. "/a.md"))
@@ -274,7 +274,7 @@ end)
 check("R9 same host: a single file= string, and a file gone by delivery is told", function()
   assert(run({ block = "Helper", message = "see", file = "b.md" }))
   deliver()
-  assert(text():match("%] see %[files: " .. root:gsub("%p", "%%%0") .. "/inbox/peer%-0000%-bbbb/%d+%-%a+/b%.md; you can remove "), text())
+  assert(text():match("%] %[files in " .. root:gsub("%p", "%%%0") .. "/inbox/peer%-0000%-bbbb/%d+%-%a+: b%.md; delete that folder once you've read them%] see$"), text())
   reset()
   sh("cp " .. quote(src .. "/a.md") .. " " .. quote(src .. "/later.md"))
   assert(run({ block = "Helper", message = "see", file = "later.md" }))
@@ -295,7 +295,7 @@ check("cross-host: one rex cp with host, session, -r, the stage and the receiver
     "./" .. id .. "/inbox/far-0000-cccc/" .. id, "./" .. id .. "/inbox/far-0000-cccc/" .. id .. "/a.md" }, "\n"), rex_cps[1].tree)
   local folder = far_root .. "/inbox/far-0000-cccc/" .. id
   landed_in("ws", "session:far", "block:far-0000-cccc")
-  local suffix = "] see [files: " .. folder .. "/a.md; you can remove " .. folder .. " once you've read them]"
+  local suffix = "] [files in " .. folder .. ": a.md; delete that folder once you've read them] see"
   assert(text():sub(-#suffix) == suffix, text())
 end)
 check("cross-host: a list of files and a directory", function()
@@ -307,7 +307,7 @@ check("cross-host: a list of files and a directory", function()
     assert(has(rex_cps[1].tree, stage_box .. p .. "\n") or rex_cps[1].tree:sub(-#(stage_box .. p)) == stage_box .. p, p .. " missing:\n" .. rex_cps[1].tree)
   end
   local folder = far_root .. "/inbox/far-0000-cccc/" .. id
-  assert(has(text(), "[files: " .. folder .. "/a.md, " .. folder .. "/b.md, " .. folder .. "/dir; you can remove " .. folder .. " once you've read them]"), text())
+  assert(has(text(), "[files in " .. folder .. ": a.md, b.md, dir; delete that folder once you've read them]"), text())
 end)
 check("odd names: spaces, quotes and unicode arrive as one word each", function()
   assert(run({ host = "ws", block = "Builder", message = "see", file = odd }))
@@ -317,7 +317,7 @@ check("odd names: spaces, quotes and unicode arrive as one word each", function(
   for _, argv in ipairs(execs) do
     if argv[1] == "cp" then assert(argv[#argv - 1] == src .. "/" .. odd, argv[#argv - 1]) end
   end
-  assert(has(text(), "/" .. id .. "/" .. odd .. "; you can remove"), text())
+  assert(has(text(), "/" .. id .. ": " .. odd .. "; delete that folder"), text())
 end)
 check("a missing local file: error, nothing copied or sent", function()
   for _, host in ipairs({ false, "ws" }) do
@@ -340,7 +340,7 @@ check("a receiver with no root: the stage holds the missing folders, and goes to
   local id = assert(argv[8]:match("/stage/(%d+%-%a+)/state$"), argv[8])
   assert(argv[3] == "ws" and argv[6] == "session:far" and argv[9] == ":/home/far/.local/", table.concat(argv, " "))
   assert(has(rex_cps[1].tree, "./" .. id .. "/state/rex-teams/inbox/far-0000-cccc/" .. id .. "/a.md"), rex_cps[1].tree)
-  assert(has(text(), "[files: " .. far_root .. "/inbox/far-0000-cccc/" .. id .. "/a.md;"), text())
+  assert(has(text(), "[files in " .. far_root .. "/inbox/far-0000-cccc/" .. id .. ": a.md;"), text())
 end)
 check("the stage is removed on success and on failure", function()
   assert(run({ host = "ws", block = "Builder", message = "see", file = "a.md" }))
@@ -368,7 +368,7 @@ check("symlinks named in file= go as their targets; links inside a folder stay l
   local box = "./" .. id .. "/inbox/far-0000-cccc/" .. id
   assert(rex_cps[1].links == box .. "/linkdir/sub/inner", "staged links:\n" .. rex_cps[1].links)
   assert(has(rex_cps[1].tree, box .. "/link.md\n") and has(rex_cps[1].tree, box .. "/linkdir/sub/c.txt"), rex_cps[1].tree)
-  assert(has(text(), "/" .. id .. "/link.md, "), text())
+  assert(has(text(), "/" .. id .. ": link.md, "), text())
 end)
 check("a path through a file: error, nothing copied or sent", function()
   for _, host in ipairs({ false, "ws" }) do

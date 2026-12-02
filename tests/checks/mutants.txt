@@ -136,8 +136,8 @@ tidy-closes-gone | skills/rex-teams/scripts/postman.lua | if asked and (p.last_e
 # decision 014 item 4: spawn writes nothing (R5)
 depth-not-passed | skills/rex-teams/scripts/spawn.lua | { "env", "REX_TEAMS_DEPTH=" .. depth } | {} | tests/spawn.lua | a subagent would start with no limit, so a depth-0 child could spawn
 depth-env-ignored | skills/rex-teams/scripts/spawn.lua | local allowed = os.getenv("REX_TEAMS_DEPTH") | local allowed = nil | tests/spawn.lua | a subagent's own limit would be ignored, and a depth-0 child could spawn
-report-no-close | skills/rex-teams/scripts/spawn.lua | close my tab: " .. close) | close my tab: ") | tests/spawn.lua | the parent would get a report with no command to close the child's tab
-report-block-literal | skills/rex-teams/scripts/spawn.lua | .. '"$REX_BLOCK"' .. | .. "'$REX_BLOCK'" .. | tests/spawn.lua | the close command would name $REX_BLOCK literally instead of the child's block
+report-no-close | skills/rex-teams/scripts/spawn.lua | checks out: rex block close -s " .. session .. " ") | checks out: ") | tests/spawn.lua | the parent would get a report with no command to close the child's tab
+report-block-literal | skills/rex-teams/scripts/spawn.lua | .. '"$REX_BLOCK"'\nlocal checkout | .. "'$REX_BLOCK'"\nlocal checkout | tests/spawn.lua | the close command would name $REX_BLOCK literally instead of the child's block
 kickoff-no-report-md | skills/rex-teams/scripts/spawn.lua | local report = lib.dir .. "report.md" | local report = lib.dir .. "prompt.md" | tests/spawn.lua | the child would read a file that doesn't exist for how to report
 kickoff-no-task | skills/rex-teams/scripts/spawn.lua | local task = lib.locate(session, me, { tostring(a.task) })[1] | local task = tostring(a.task) | tests/spawn.lua | a relative task path would be read from the child's cwd, not the parent's
 
@@ -161,3 +161,11 @@ name-caller-ignored | skills/rex-teams/scripts/postman.lua | local session, bloc
 name-no-preference | skills/rex-teams/scripts/lib.lua | if f.session == mine then near[#near + 1] = f end | | tests/hosts.lua | the caller's session wouldn't come first, so a name team.lua shows you could be ambiguous
 name-only-near | skills/rex-teams/scripts/lib.lua | for _, f in ipairs(#near > 0 and near or found) do | for _, f in ipairs(near) do | tests/hosts.lua | a name only in another session on this host would be "not found"
 name-near-through-host | skills/rex-teams/scripts/lib.lua | local mine = #found > 1 and not host and caller and lib.target(nil, caller) | local mine = #found > 1 and caller and lib.target(nil, caller) | tests/hosts.lua | with host=, a session there sharing your session's ID would win, though team.lua host= lists every session as one set
+
+# the kickoff says only what the child does; the report ends with the parent's step (#61, #72)
+report-unmarked | skills/rex-teams/scripts/spawn.lua | " STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s " | " STATUS: SUMMARY. If it's completed and checks out, close my tab: rex block close -s " | tests/spawn.lua | the child would read the parent's close step as its own
+report-parent-wait | skills/rex-teams/scripts/spawn.lua | .. '"$REX_BLOCK"'\nlocal checkout | .. '"$REX_BLOCK"' .. lib.quote(". Then wait for any other subagents you started.")\nlocal checkout | tests/spawn.lua | a child that can't start subagents would be told to wait for its own
+kickoff-repeats-cwd | skills/rex-teams/scripts/spawn.lua | checkout = " It's a linked worktree on " | checkout = ", a linked worktree at " .. worktree.path .. " on " | tests/spawn.lua | the kickoff would name the checkout twice
+kickoff-detached-branch | skills/rex-teams/scripts/spawn.lua | (worktree.branch == "detached HEAD" and "a detached HEAD." or | (false and "a detached HEAD." or | tests/spawn.lua | the kickoff would say "on branch detached HEAD"
+files-after-text | skills/rex-teams/scripts/postman.lua | text = "[files in " .. inbox | text = text .. " [files in " .. inbox | tests/mail.lua | a report's files would come after its close command, so the parent's step isn't last
+files-full-paths | skills/rex-teams/scripts/postman.lua | landed[#landed + 1] = name | landed[#landed + 1] = inbox .. "/" .. name | tests/mail.lua | the files trailer would repeat the folder for every file

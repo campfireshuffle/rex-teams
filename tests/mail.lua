@@ -190,14 +190,26 @@ trial("R9 files on this host are named where they'll land in the receiver's inbo
   local id = post({ to = "Helper", text = "see", files = { "a.md", "/abs/b" } })
   local msg = only()
   local folder = root .. "/inbox/peer/" .. id
-  assert(msg.text == "see [files: " .. folder .. "/a.md, " .. folder .. "/b; you can remove " .. folder .. " once you've read them]", msg.text)
+  assert(msg.text == "[files in " .. folder .. ": a.md, b; delete that folder once you've read them] see", msg.text)
   assert(msg.files[1] == "/w/a.md" and msg.files[2] == "/abs/b" and #msg.files == 2)
+end)
+trial("a report reads: header with the full host ID, any files, the summary, and last the parent's close command", function()
+  local report = "docs completed: done. For my parent, if this is completed and checks out: rex block close -s session:me block:child"
+  post({ to = "Helper", text = report })
+  local msg = only()
+  assert(msg.text == report, msg.text)
+  assert(ends(msg.head, " host='id-mac' block='block:me' message='<reply>'] "), msg.head)
+  reset()
+  local id = post({ to = "Helper", text = report, files = "a.md" })
+  msg = only()
+  local folder = root .. "/inbox/peer/" .. id
+  assert(msg.text == "[files in " .. folder .. ": a.md; delete that folder once you've read them] " .. report, msg.text)
 end)
 trial("files for another host are named where they'll land, and copied at delivery", function()
   local id = post({ to = "Builder", host = "ws", text = "see", files = "a.md" })
   local msg = only()
   local folder = "/home/far/.local/state/rex-teams/inbox/far/" .. id
-  assert(msg.text == "see [files: " .. folder .. "/a.md; you can remove " .. folder .. " once you've read them]", msg.text)
+  assert(msg.text == "[files in " .. folder .. ": a.md; delete that folder once you've read them] see", msg.text)
   assert(msg.files[1] == "/w/a.md" and #msg.files == 1)
   assert(msg.to.host == "ws" and msg.to.block == "block:far")
   -- One header on every host: it names this host by ID.
