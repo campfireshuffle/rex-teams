@@ -35,9 +35,19 @@ local function argv(command)
   for word in read(out):gmatch("([^\n]*)\n") do words[#words + 1] = word end
   return words
 end
--- HOST, if given, must arrive as host=HOST before block=.
+-- The keys send.lua takes, as it lists them.
+local send_keys = {}
+local send_usage = read("skills/rex-teams/scripts/send.lua"):match('lib%.args%("([^"]+)"%)')
+assert(send_usage, "send.lua doesn't give lib.args its usage")
+-- HOST, if given, must arrive as host=HOST before block=. send.lua must take
+-- every key the command passes.
 local function arrives(command, message, host)
   local words = argv(command)
+  local args = {}
+  for i = 3, #words do args[assert(words[i]:match("^(%w+)="), words[i])] = true end
+  rex = rex or {}
+  rex.args = args
+  lib.args(send_usage)
   if host then
     assert(table.remove(words, 3) == "host=" .. host, "host changed: " .. command)
   end
@@ -75,22 +85,43 @@ check("agents can fill in a placeholder by editing the command text", function()
     arrives(filled, "Done, it's in /tmp/x $HOME")
   end
 end)
-check("the reply command in a message header runs as written", function()
-  lib.blocks = function() return { { id = "block:b1", tab = "it's `me` $HOME", pane = "", split = false } } end
-  local header = lib.header("session:test", "block:b1")
-  local reply = assert(header:match("Reply by running: (.*)%] $"))
-  arrives(reply, "<reply>")
+check("R8 the reply command in a message header runs as written, naming the sender's host by ID", function()
+  local real_dofile = dofile
+  dofile = function(path)
+    if path:match("/lib%.lua$") then return lib end
+    return real_dofile(path)
+  end
+  local mail = real_dofile("skills/rex-teams/scripts/postman.lua").mail
+  dofile = real_dofile
+  lib.target = function(_, block) return "session:test", block end
+  lib.name = function() return "it's `me` $HOME" end
+  lib.locate = function() return {} end
+  lib.host_id = function() return "host-id" end
+  local msg
+  mail.write = function(m) msg = m end
+  mail.post({ id = "1-abcd", from = "block:b1", to = "block:peer", text = "hi" })
+  assert(msg.head:find("[from it's `me` $HOME", 1, true) == 1, msg.head)
+  local command = assert(msg.head:match("Reply by running: (.*)%] $"), msg.head)
+  arrives(command, "<reply>", "host-id")
 end)
-check("a host label and a cross-host reply run as written once filled in", function()
+check("a host label runs as written", function()
   for _, message in ipairs(tricky) do
     arrives(lib.send_command("block:b1", message, "ws 1"), message, "ws 1")
   end
-  rex = { call = function() return { host_id = "id-mac" } end, exec = function() return { ok = true, stdout = "box\n" } end }
-  local header = lib.header("session:test", "block:b1", true)
-  local reply = assert(header:match("your rex hosts label for that host filled in: (.*)%] $"), header)
-  local filled = reply:gsub("<rex%-teams skill>/scripts/send%.lua", function() return lib.quote(lib.dir .. "send.lua") end)
-    :gsub("<label>", "ws 1")
-  arrives(filled, "<reply>", "ws 1")
+end)
+check("R8 send.lua under the home folder is named from ~, so the command runs on any host with the skill in the same place", function()
+  local home = root .. "/home dir"
+  sh("mkdir -p " .. quote(home .. "/.agents/skills/rex-teams/scripts"))
+  local real_getenv = os.getenv
+  os.getenv = function(k) if k == "HOME" then return home end return real_getenv(k) end
+  local l = dofile("skills/rex-teams/scripts/lib.lua")
+  os.getenv = real_getenv
+  l.dir = home .. "/.agents/skills/rex-teams/scripts/"
+  local command = l.send_command("block:b1", "hi")
+  assert(command:find("rex do ~/'.agents/skills/rex-teams/scripts/send.lua' ", 1, true) == 1, command)
+  -- The shell reads ~ as the receiver's own home.
+  local words = argv("HOME=" .. quote(home) .. "; " .. command)
+  assert(words[2] == home .. "/.agents/skills/rex-teams/scripts/send.lua", words[2])
 end)
 sh("rm -rf " .. quote(root))
 print("Passed " .. count .. " send command trials through /bin/sh.")

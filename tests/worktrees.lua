@@ -106,7 +106,7 @@ check("branch lookup failure is not called detached HEAD", function()
 end)
 
 local marker = "\226\128\139"
-local windows, processes, created, moves = {}, {}, {}, {}
+local windows, processes, statuses, created, moves = {}, {}, {}, {}, {}
 rex.layout = { block = function(value) return value end }
 rex.call = function(method, args)
   if method == "session.attach" then return {} end
@@ -114,19 +114,25 @@ rex.call = function(method, args)
   if method == "block.method" then
     if args.method == "list_dir" then return { status = "ok", path = args.args.path } end
     if args.method == "process" then return processes[args.block_id] end
+    if args.method == "program_status" then
+      if statuses[args.block_id] == false then return nil, "block.method: not a terminal" end
+      return { records = statuses[args.block_id] or {} }
+    end
   end
   if method == "session.new_window" then
     created[#created + 1] = args
     return { window_id = "window:child", block_ids = { "block:child" } }
   end
   if method == "session.move_window" then moves[#moves + 1] = args; return {} end
+  if method == "server.status" then return { host_id = "id-here" } end
   error("unexpected Rex call: " .. method)
 end
 local function window(id, label, block)
   return { window_id = id, label = label, layers = {{ blocks = {{ block_id = block, label = "shell" }} }} }
 end
 local real_dofile = dofile
-local function run(script)
+local function run(script, args)
+  rex.args = args or {}
   local output, real_print = {}, print
   print = function(line) output[#output + 1] = line end
   dofile = function(path)
@@ -141,8 +147,7 @@ end
 lib.mkdir(lib.root)
 lib.write(root .. "/task.md", "Mock task: inspect the checkout without editing it.")
 local function spawn(cwd)
-  rex.args = { name = "fix-auth", cwd = cwd, task = root .. "/task.md", command = "mock-agent {prompt}" }
-  return run("spawn.lua")
+  return run("spawn.lua", { name = "fix-auth", cwd = cwd, task = root .. "/task.md", command = "mock-agent {prompt}" })
 end
 windows = { window("window:parent", "Parent", "block:parent"), window("window:other", "Other", "block:other") }
 check("spawn marks linked worktree and prints branch/path", function()
@@ -154,13 +159,11 @@ check("spawn marks linked worktree and prints branch/path", function()
   assert(output:find("worktree: " .. canonical, 1, true))
   assert(not output:find("task: fix-auth (w)", 1, true))
   assert(moves[#moves].before_window_id == "window:other")
-  local prompt = read(output:match("folder: ([^\n]+)") .. "/prompt.md")
-  assert(prompt:find("Work in `" .. linked .. "/nested folder`.", 1, true))
-  assert(prompt:find("Branch at launch: agents/fix-auth", 1, true))
-  assert(prompt:find("don't remove the worktree", 1, true))
-  assert(prompt:find("STATUS: completed", 1, true))
-  assert(prompt:find("You can't start subagents.", 1, true))
-  assert(not prompt:match("{%w+}"))
+  local kickoff = created[#created].layout.options.command[4]
+  assert(kickoff:find("Work in " .. linked .. "/nested folder, a linked worktree at " .. canonical .. " on branch agents/fix-auth at launch.", 1, true), kickoff)
+  assert(kickoff:find("You can't start subagents.", 1, true), kickoff)
+  assert(kickoff:find("STATUS: SUMMARY", 1, true), kickoff)
+  assert(read(lib.dir .. "report.md"):find("don't remove the worktree", 1, true))
 end)
 check("ordinary checkout spawn leaves tab and output uncluttered", function()
   local output = spawn(repo)
@@ -182,7 +185,6 @@ check("nested marked parents preserve indent and sibling ordering", function()
     window("window:sibling", marker .. "    ↳ sibling (w)", "block:sibling"),
     window("window:other", "Other", "block:other"),
   }
-  lib.write(lib.path("depth", "parent"), "1\n")
   spawn(linked)
   assert(created[#created].window_label == marker .. "    ↳ fix-auth (w)")
   assert(moves[#moves].before_window_id == "window:other")
@@ -199,13 +201,31 @@ check("team reads current branch and skips unavailable/nonterminal processes", f
   assert(output:find("worktree: " .. canonical, 1, true))
   assert(output:find("block='block:child'", 1, true))
   assert(output:find("Other", 1, true))
-  assert(lib.header("session:test", "block:child"):find("fix-auth (w)", 1, true))
+  assert(lib.name("session:test", "block:child"):find("fix-auth (w)", 1, true))
 end)
 check("team does not use stale cwd from the launch label", function()
   processes["block:child"] = { foreground = { cwd = repo } }
   assert(not run("team.lua"):find("worktree:", 1, true))
   processes["block:child"] = { foreground = {} }
   assert(not run("team.lua"):find("worktree:", 1, true))
+end)
+check("team shows the status each agent reports: blocked over working over idle, and nothing without one or from a block that isn't a terminal", function()
+  local function record(state) return { state = state, updated_at = "2026-11-29T12:00:00Z" } end
+  local want = {
+    { {}, nil },
+    { false, nil },
+    { { record("idle") }, "idle" },
+    { { record("done"), record("error"), record("new") }, "idle" },
+    { { record("idle"), record("working") }, "working" },
+    { { record("working"), record("blocked") }, "blocked" },
+  }
+  for _, case in ipairs(want) do
+    statuses["block:child"] = case[1]
+    local output = run("team.lua")
+    local got = output:match("block='block:child'[^\n]*\n  status: (%a+)")
+    assert(got == case[2], tostring(case[2]) .. " wanted, got " .. tostring(got) .. ":\n" .. output)
+    assert(select(2, output:gsub("status:", "")) == (case[2] and 1 or 0), output)
+  end
 end)
 command("rm", "-rf", root)
 print("Passed " .. count .. " mock trials with real Git fixtures.")

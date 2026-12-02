@@ -1,0 +1,163 @@
+# Broken variants ("mutants") the tests must catch. Run: luajit tests/checks/mutate.lua [name]
+# One per line: name | file | exact text | replacement | test file | why it matters
+# The text must appear exactly once in the file. \n in the text or replacement is a newline.
+# Add every new mutant a reviewer finds, with the test that catches it.
+
+# postman.lua: delivery
+cached-clock | skills/rex-teams/scripts/postman.lua | local held = {} | local held, now = {}, os.time() | tests/postman.lua | (sets up the next line)
+cached-clock | skills/rex-teams/scripts/postman.lua | pcall(M.deliver, msg, os.time()) | pcall(M.deliver, msg, now) | tests/postman.lua | slow checks of other receivers would make an alarm tick look not yet due, and drop it
+held-not-holding | skills/rex-teams/scripts/postman.lua | held[key] = not done or holds | held[key] = false | tests/postman.lua | a later message would overtake a held one to the same receiver
+unreachable-gives-up | skills/rex-teams/scripts/postman.lua | if now - due_at < M.deadline then return true end | if false then return true end | tests/postman.lua | an unreachable host would lose the message at once; it must be held
+gone-held | skills/rex-teams/scripts/postman.lua | if not there then return give_up(msg, "can't be delivered: " .. why) end | if not there then return true end | tests/postman.lua | a message to a closed pane would block its queue forever, and the sender never hears
+paste-after-failed-copy | skills/rex-teams/scripts/postman.lua | if not copied then return give_up(msg, "wasn't sent, because its files couldn't be copied: " .. one_line(err)) end | | tests/files.lua | a message would be pasted naming files that never arrived
+no-save-before-paste | skills/rex-teams/scripts/postman.lua | if not mail.write(msg, true) then return end | | tests/postman.lua | a postman that stops mid-paste would paste it again, and a cancelled message would be pasted
+cancel-ignored | skills/rex-teams/scripts/postman.lua | if not mail.write(msg, true) then return end | mail.write(msg) | tests/postman.lua | a message its sender deleted would come back and be pasted
+repaste-after-restart | skills/rex-teams/scripts/postman.lua | if msg.pasted_at then return finish(msg, "may not have arrived: the postman stopped between its paste and its Enter") end | | tests/postman.lua | a message interrupted mid-paste would be pasted twice
+failed-paste-silent | skills/rex-teams/scripts/postman.lua | finish(msg, "may not have arrived: " .. one_line(err))\nend | finish(msg)\nend | tests/postman.lua | a failed paste would be dropped and its sender never told
+notice-to-self | skills/rex-teams/scripts/postman.lua | if msg.to.block == msg.from.block then return end | | tests/postman.lua | an alarm you set would send you notices about itself
+alarm-early | skills/rex-teams/scripts/postman.lua | elseif now < (msg.at or msg.posted) then | elseif false then | tests/postman.lua | an `at` alarm would go off at once
+alarm-early-floor | skills/rex-teams/scripts/lib.lua | return os.time() + 1 + seconds | return os.time() + seconds | tests/postman.lua | an alarm set late in a second would go off up to 1 s before it's due
+alarm-early-in | skills/rex-teams/scripts/alarm.lua | at = a["in"] and lib.from_now(a["in"]) | at = a["in"] and os.time() + a["in"] | tests/postman.lua | a one-shot set late in a second would go off up to 1 s before it's due
+alarm-early-start | skills/rex-teams/scripts/postman.lua | start = o.every and lib.from_now(0) | start = o.every and now | tests/postman.lua | every tick of a recurring alarm set late in a second would go off up to 1 s before it's due
+tick-rounds | skills/rex-teams/scripts/postman.lua | if msg.start + (k + 1) * msg.every <= now then k = k + 1 end | | tests/postman.lua | a tick whose division rounds just under it would miss its due second and wait for the 2 s beat
+tick-retag | skills/rex-teams/scripts/postman.lua | msg.k = k\n | msg.k = (msg.k or 0) + 1\n | tests/postman.lua | ticks missed while asleep would go out one by one instead of collapsing to the latest
+give-up-keeps | skills/rex-teams/scripts/postman.lua | tell(msg, what)\n  mail.remove(msg.id) | tell(msg, what) | tests/postman.lua | a message given up on would stay queued and its sender hear again every pass
+
+# postman.lua: one postman
+no-lock | skills/rex-teams/scripts/postman.lua | while not assert(rex.exec(lib.windows and { "cmd", "/c", "mkdir", lock_path } or { "mkdir", lock_path })).ok do | while false do | tests/postman.lua | senders that find no postman at once would each start one
+lock-kept | skills/rex-teams/scripts/postman.lua | unlock()\n  if other then | if other then | tests/postman.lua | a starting postman would keep the lock, and the next one waits 10 s and breaks it
+no-stale-break | skills/rex-teams/scripts/postman.lua | if waited >= 10 then | if waited >= 20 then | tests/postman.lua | a lock left by a killed postman would hold the next one past the documented 10 s
+check-outside-lock | skills/rex-teams/scripts/postman.lua | lock()\n  local other = M.client() | local other = M.client()\n  lock() | tests/postman.lua | two postmen starting at once would both find none and both deliver (R4)
+label-before-report | skills/rex-teams/scripts/postman.lua | M.report()\n  lock() | lock() | tests/postman.lua | (sets up the next line)
+label-before-report | skills/rex-teams/scripts/postman.lua | unlock()\n  if other then | unlock()\n  M.report()\n  if other then | tests/postman.lua | a postman would take the label before it reports, so a sender could ask one whose report then fails (decision 010 Q2)
+no-root-for-lock | skills/rex-teams/scripts/postman.lua | lib.mkdir(lib.root)\n  local waited | local waited | tests/postman.lua | the first send after a reboot would hang: the lock's mkdir fails while /tmp/rex-teams is missing
+second-postman-stays | skills/rex-teams/scripts/postman.lua | if other then\n    print( | if false then\n    print( | tests/postman.lua | a second postman wouldn't quit, so messages are pasted twice
+start-exit-ignored | skills/rex-teams/scripts/postman.lua | if asked and p.last_exit then | if false then | tests/postman.lua | a postman that exited at start would make a sender wait 60 s and give the wrong error
+live-no-attach | skills/rex-teams/scripts/postman.lua | lib.attach(s.session_id)\n | | tests/postman.lua | Rex refuses calls to an unattached session, so every post would crash once a rex-teams session exists
+start-no-attach | skills/rex-teams/scripts/postman.lua | label = M.session }).session_id\n  lib.attach(session)\n | label = M.session }).session_id\n | tests/postman.lua | Rex refuses calls to an unattached session, so no postman would start
+pid-self | skills/rex-teams/scripts/postman.lua | pid=$PPID | pid=$$ | tests/postman.lua | OSC 7577 would name a short-lived sh instead of the `rex do` that owns the postman
+
+# postman.lua: pane calls
+exists-no-attach | skills/rex-teams/scripts/postman.lua | lib.attach(session, addr.host)\n  if lib.call | if lib.call | tests/pane.lua | every check would raise, so every message is held forever and nobody is told
+target-no-attach | skills/rex-teams/scripts/lib.lua | lib.attach(last.session, host)\n | | tests/pane.lua | the paste, Enter and copy would be refused by Rex
+exited-counts-alive | skills/rex-teams/scripts/postman.lua | addr.host).last_exit then | addr.host).last_exit and false then | tests/pane.lua | a pane whose program exited would count as there, so messages are typed into a dead pane
+swallowed-paste | skills/rex-teams/scripts/postman.lua | lib.call("block.event", { session_id = session, block_id = block, event = { type = "paste" | pcall(lib.call, "block.event", { session_id = session, block_id = block, event = { type = "paste" | tests/pane.lua | a failed paste would count as delivered
+swallowed-enter | skills/rex-teams/scripts/postman.lua | lib.call("block.event", { session_id = session, block_id = block, event = { type = "key" | pcall(lib.call, "block.event", { session_id = session, block_id = block, event = { type = "key" | tests/pane.lua | a failed Enter would count as delivered
+exited-says-gone | skills/rex-teams/scripts/postman.lua | return false, "its program has exited" | return false, "that pane is gone" | tests/pane.lua | a sender whose receiver's program exited would be told its pane is gone while the tab is still there
+shift-enter | skills/rex-teams/scripts/postman.lua | mods = "", consumed | mods = "shift", consumed | tests/pane.lua | Shift+Enter adds a newline instead of submitting
+cp-failure-ignored | skills/rex-teams/scripts/postman.lua | if not r.ok then\n      error("rex cp | if false then\n      error("rex cp | tests/files.lua | a failed copy to another host would be pasted as if the files arrived
+
+# Queue
+list-limit-1 | skills/rex-teams/scripts/postman.lua | limit = 10000 | limit = 1 | tests/postman.lua | the postman would see only one queued message at a time
+unordered-seq | skills/rex-teams/scripts/postman.lua | return a.seq < b.seq | return a.id < b.id | tests/mail.lua | messages posted in one second would go in random order
+notice-seq-0 | skills/rex-teams/scripts/postman.lua | seq = count, to = from | seq = 0, to = from | tests/mail.lua | two notices to one sender in one second would come out of order
+list-removed-raises | skills/rex-teams/scripts/postman.lua | if not f then return end\n  local text | local text | tests/mail.lua | a pass that lists the outbox while a file is removed would crash
+
+# alarm.lua
+alarm-list-others | skills/rex-teams/scripts/alarm.lua | if (msg.at or msg.every) and msg.from.block == me then | if msg.at or msg.every then | tests/alarm.lua | list=true would show other agents' alarms, each with an rm that cancels it
+alarm-list-plain | skills/rex-teams/scripts/alarm.lua | if (msg.at or msg.every) and msg.from.block == me then | if msg.from.block == me then | tests/alarm.lua | list=true would show your queued plain messages as alarms
+no-message-check | skills/rex-teams/scripts/alarm.lua | need(a.message ~= nil, lib.usage) | | tests/alarm.lua | an alarm set without message= would queue the text "nil" instead of refusing
+every-alarm-header | skills/rex-teams/scripts/postman.lua | if (o.at or o.every) and block == from_block then | if o.at and block == from_block then | tests/alarm.lua | a recurring alarm you set would arrive with a reply header, as if from another agent
+
+# lint.lua, spawn.lua
+lint-format | skills/rex-teams/scripts/postman.lua | local pane = {} | local pane = {} local _ = { method="format" } | tests/lint.lua | the lint must catch a screen read however it's spaced
+depth-not-limited | skills/rex-teams/scripts/spawn.lua | depth = math.min(depth, allowed - 1) | | tests/spawn.lua | a subagent could give its own subagents more depth than it was allowed
+
+# postman.lua: decision 011 (loop 2 round 7, fixer A)
+held-forever | skills/rex-teams/scripts/postman.lua | if now - due_at < M.deadline then return true end | if true then return true end | tests/postman.lua | a message to a host that stays down would be held forever, and its sender never hear (011 item 1)
+deadline-drops-whole-alarm | skills/rex-teams/scripts/postman.lua | return finish(msg, ("can't be delivered | return give_up(msg, ("can't be delivered | tests/postman.lua | a recurring alarm held 10 minutes would be deleted, not just lose that tick (011 item 1)
+deadline-from-start | skills/rex-teams/scripts/postman.lua | msg.every and msg.start + msg.k * msg.every or msg.at | msg.every and msg.start or msg.at | tests/postman.lua | a recurring alarm's tick would count as overdue from when the alarm was set, and be dropped at once
+deadline-silent | skills/rex-teams/scripts/postman.lua | return finish(msg, ("can't be delivered: Rex couldn't reach it for %g minutes after it was due: %s"):format(M.deadline / 60, one_line(there))) | return finish(msg) | tests/postman.lua | a message dropped after 10 minutes would vanish without its one notice
+deadline-from-posted | skills/rex-teams/scripts/postman.lua | msg.k * msg.every or msg.at or msg.posted | msg.k * msg.every or msg.posted | tests/postman.lua | a one-shot alarm held at its time would be dropped at once, counted from when it was set
+finish-resurrects | skills/rex-teams/scripts/postman.lua | msg.pasted_at = nil\n  mail.write(msg, true) | msg.pasted_at = nil\n  mail.write(msg) | tests/postman.lua | deleting a recurring alarm's file during its paste wouldn't cancel it (011 item 2)
+tick-not-saved | skills/rex-teams/scripts/postman.lua | msg.pasted_at = nil\n  mail.write(msg, true) | msg.pasted_at = nil | tests/postman.lua | a recurring alarm's tick isn't saved, so the next pass reports a half paste
+tidy-never | skills/rex-teams/scripts/postman.lua | local tidied, err = pcall(M.tidy) | local tidied, err = true | tests/postman.lua | dead postmen and revived shells would pile up in the rex-teams session (011 item 6)
+tidy-closes-live | skills/rex-teams/scripts/postman.lua | if asked and (p.last_exit | if asked or (p.last_exit | tests/postman.lua | a postman would close another live postman
+tidy-any-session | skills/rex-teams/scripts/postman.lua | if s.label == M.session then\n      lib.attach | if true then\n      lib.attach | tests/postman.lua | a postman would close blocks in the user's own sessions
+tidy-raises | skills/rex-teams/scripts/postman.lua | local tidied, err = pcall(M.tidy)\n    if not tidied then print("postman: cleanup failed: " .. tostring(err)) end | M.tidy() | tests/postman.lua | a cleanup that fails would stop the postman before it delivers anything
+tidy-before-label | skills/rex-teams/scripts/postman.lua | if not other then lib.call("client.set_label", { label = M.label }) end\n | | tests/postman.lua | (sets up the next line)
+tidy-before-label | skills/rex-teams/scripts/postman.lua | tidy()\n  lib.mkdir(mail.dir()) | tidy()\n  lib.call("client.set_label", { label = M.label })\n  lib.mkdir(mail.dir()) | tests/postman.lua | a send during the cleanup would find no postman and start a second one
+live-any-program | skills/rex-teams/scripts/postman.lua | (p.last_exit or not p.foreground or p.foreground.name ~= "rex") | p.last_exit | tests/postman.lua | a postman block back as a plain shell after a restart would stay, and pile up
+deadline-says-arrived | skills/rex-teams/scripts/postman.lua | return finish(msg, ("can't be delivered: | return finish(msg, ("may not have arrived: | tests/postman.lua | a message the 10-minute rule dropped was never pasted, but its sender would read that it may have arrived
+deadline-hard-coded | skills/rex-teams/scripts/postman.lua | %g minutes after it was due: %s"):format(M.deadline / 60, | 10 minutes after it was due: %s"):format( | tests/postman.lua | the notice would name 10 minutes whatever the deadline is
+notice-multiline | skills/rex-teams/scripts/postman.lua | return (tostring(err):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) | return tostring(err) | tests/postman.lua | a notice quoting a Rex error that spans several lines would break the one-line rule for messages
+# every entry script: arguments (decision 011 item 3)
+args-ignored | skills/rex-teams/scripts/lib.lua | for key in pairs(rex.args) do | for key in pairs({}) do | tests/hosts.lua | a misspelt or unsupported argument would be quietly ignored
+send-takes-anything | skills/rex-teams/scripts/send.lua | lib.args("send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]") | rex.args | tests/hosts.lua | send.lua session= or a misspelt host= would send to the wrong place
+send-refuses-host | skills/rex-teams/scripts/send.lua | "send.lua [host=HOST] block= | "send.lua block= | tests/send_command.lua | the commands team.lua and the headers print would be refused
+alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | local a = lib.args("alarm.lua in= | local a = rex.args or lib.args("alarm.lua in= | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
+team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args("team.lua [host=HOST]") | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
+spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | local a = lib.args('spawn.lua name= | local a = rex.args or lib.args('spawn.lua name= | tests/spawn.lua | a misspelt spawn argument would be ignored and the subagent started anyway
+skill-no-powershell | skills/rex-teams/SKILL.md | `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) | `$REX_BLOCK` | tests/docs.lua | a Windows agent would read $REX_BLOCK, which PowerShell doesn't expand, and have no reply address (decision 011 item 4)
+
+# decision 012: one root, one collector (loop 2 round 8)
+root-empty-home | skills/rex-teams/scripts/lib.lua | return value ~= "" and value or nil | return value | tests/files.lua | an empty $HOME would put the root at /.local/state/rex-teams
+root-windows-temp | skills/rex-teams/scripts/lib.lua | lib.need(env("LOCALAPPDATA"), | lib.need(env("TEMP"), | tests/files.lua | Windows would keep state in the temp folder, which is cleared under it
+me-empty-block | skills/rex-teams/scripts/lib.lua | lib.need(env("REX_BLOCK"), | lib.need(os.getenv("REX_BLOCK"), | tests/me.lua | an empty REX_BLOCK would resolve to some other terminal, and replies go there (#56)
+inbox-sender-root | skills/rex-teams/scripts/postman.lua | inbox = lib.root_on(host, session, block) | inbox = lib.root | tests/mail.lua | a message would name files under the sender's root, not where they land on the receiver
+cp-root-not-walked | skills/rex-teams/scripts/postman.lua | .status == "missing" do | .status == "never" do | tests/files.lua | files to a receiver with no root yet would go to a folder rex cp can't make, so the copy fails
+cp-dest-root | skills/rex-teams/scripts/postman.lua | ":" .. there .. "/" | ":" .. inbox .. "/" | tests/files.lua | the copy would name the missing inbox folder as its destination, and fail
+lint-tmp | skills/rex-teams/scripts/postman.lua | function mail.dir() return lib.path("outbox") end | function mail.dir() return "/tmp/rex-teams/outbox" end | tests/lint.lua | a script could keep state outside the root again
+lint-root-outside-lib | skills/rex-teams/scripts/team.lua | local a = lib.args("team.lua [host=HOST]") | local a = lib.args("team.lua [host=HOST]") local _ = ".local/state" | tests/lint.lua | a second script could decide a root of its own
+collector-no-grace | skills/rex-teams/scripts/postman.lua | "-mmin", "+" .. M.grace / 60 | "-mmin", "+0" | tests/postman.lua | an inbox written just before its block is listed would be removed
+collector-no-owner | skills/rex-teams/scripts/postman.lua | .results[1].status ~= "resolved" then | .results[1] ~= nil then | tests/postman.lua | the cleanup would remove a live block's unread files
+collector-keeps-all | skills/rex-teams/scripts/postman.lua | .results[1].status ~= "resolved" then | .results[1] == nil then | tests/postman.lua | orphans would pile up in the root forever
+collector-block-always-there | skills/rex-teams/scripts/postman.lua | .results[1].status ~= "resolved" then | .results[1].status == "missing" then | tests/postman.lua | the inbox of a closed block would never go
+stage-kept | skills/rex-teams/scripts/postman.lua | rex.exec({ "rm", "-rf", lib.path("stage") })\n | | tests/postman.lua | files a copy cut short left in the stage would stay forever
+collector-not-hourly | skills/rex-teams/scripts/postman.lua | if os.time() - tidied_at >= M.tidy_every then tidy() end | | tests/postman.lua | orphans would go only when the postman restarts
+team-no-status | skills/rex-teams/scripts/team.lua | if state then print("  status: " .. state) end | | tests/worktrees.lua | team.lua wouldn't show which agents are working, idle or blocked
+team-status-order | skills/rex-teams/scripts/team.lua | return states.blocked and "blocked" or states.working and "working" or "idle" | return states.working and "working" or states.blocked and "blocked" or "idle" | tests/worktrees.lua | an agent waiting on the user would show as working
+team-status-invented | skills/rex-teams/scripts/team.lua | if not r or #r.records == 0 then return end | if not r then return end | tests/worktrees.lua | an agent whose CLI reports nothing would show as idle
+team-status-local-only | skills/rex-teams/scripts/team.lua | local api = host and assert(rex.server(host)) or rex | local api = rex | tests/hosts.lua | team.lua host= would ask this host for another host's statuses
+ack-no-contract | skills/rex-teams/scripts/send.lua | ": " .. r.id .. "; you'll hear back only if it can't be delivered") | ": " .. r.id) | tests/hosts.lua | a sender wouldn't know it hears back only on failure, and would wait for a reply
+alarm-ack-self | skills/rex-teams/scripts/alarm.lua | local contract = r.block == me and | local contract = false and | tests/alarm.lua | an alarm to yourself would promise a notice that never comes
+
+# loop 2 round 9: a fixed root, a block that closes mid-lookup, a shallow collector
+root-from-xdg | skills/rex-teams/scripts/lib.lua | lib.root = lib.need(env("HOME"), unset("HOME")) .. "/.local/state/rex-teams" | lib.root = (env("XDG_STATE_HOME") or lib.need(env("HOME"), unset("HOME")) .. "/.local/state") .. "/rex-teams" | tests/files.lua | a sender whose shell sets $XDG_STATE_HOME would queue where the postman Rex starts never looks, and every message is stranded
+live-gone-raises | skills/rex-teams/scripts/postman.lua | if asked and (p.last_exit | if not asked then error(p, 0) end\n        if asked and (p.last_exit | tests/postman.lua | a postman block that closes during a cleanup would stop the cleanup
+gc-deep | skills/rex-teams/scripts/postman.lua | "-mindepth", "1", "-maxdepth", "1", | "-mindepth", "1", | tests/postman.lua | the collector would read inbox/<block>/<id> as owned by block "<block>/<id>", and remove a live receiver's unread files after 10 min
+
+# decision 014: the postman is the only writer and an RPC server (bakeoff round 2, b2-core)
+dedup-off | skills/rex-teams/scripts/postman.lua | if answers[key] then return answers[key].result end\n | | tests/postman.lua | a request retried after a timeout would be posted, and delivered, twice (R3)
+dedup-forever | skills/rex-teams/scripts/postman.lua | if now - a.at >= M.remember then answers[key] = nil end | | tests/postman.lua | the postman would keep every answer it ever gave
+no-immediate-delivery | skills/rex-teams/scripts/postman.lua | arm(0)\n | | tests/postman.lua | a message would wait for the next pass, up to 2 s, instead of going at once (R2)
+fixed-beat | skills/rex-teams/scripts/postman.lua | if due_at > now and due_at < soonest then soonest = due_at end | | tests/postman.lua | an alarm would fire on the 2 s beat, up to 2 s late, not at its due second (R6)
+no-retry-busy | skills/rex-teams/scripts/postman.lua | "code=client_unavailable", | | tests/postman.lua | a send to a postman with 16 requests waiting would fail instead of trying again
+no-retry-timeout | skills/rex-teams/scripts/postman.lua | "code=timeout", "code=not_found", | "code=not_found", | tests/postman.lua | a send to a busy postman would fail, though the postman may still deliver it
+retry-anything | skills/rex-teams/scripts/postman.lua | if not retry then error(last, 0) end | | tests/postman.lua | a request Rex refuses for good would be retried for 60 s
+refusal-ignored | skills/rex-teams/scripts/postman.lua | if result.refused then error(result.refused, 0) end | | tests/postman.lua | a refused message would print as queued
+lost-client-counts | skills/rex-teams/scripts/postman.lua | and (c.connection_state or "connected") == "connected" | | tests/postman.lua | a killed postman's lingering client would count, so no new postman starts and every send waits 60 s
+id-is-a-path | skills/rex-teams/scripts/postman.lua | need(type(o.id) == "string" and o.id:match("^%d+%-%a+$"), | need(true, | tests/mail.lua | a request could name a file outside the outbox
+cancel-others | skills/rex-teams/scripts/postman.lua | and msg.from.block == o.from, | , | tests/alarm.lua | alarm.lua cancel= would cancel another agent's alarm, or a plain message
+tidy-makes-folders | skills/rex-teams/scripts/postman.lua | local made = io.open(inbox) | lib.mkdir(inbox) local made = io.open(inbox) | tests/postman.lua | the postman would make the inbox folder, so the root holds empty folders (R11)
+notice-waits | skills/rex-teams/scripts/postman.lua | arm(told and 0 or soonest - now) | arm(soonest - now) | tests/postman.lua | a sender would hear its message failed up to 2 s later than it could
+tidy-closes-gone | skills/rex-teams/scripts/postman.lua | if asked and (p.last_exit | if (p.last_exit | tests/postman.lua | a cleanup would close a block that closed since it was listed, fail, and leave the rest
+
+# decision 014 item 4: spawn writes nothing (R5)
+depth-not-passed | skills/rex-teams/scripts/spawn.lua | { "env", "REX_TEAMS_DEPTH=" .. depth } | {} | tests/spawn.lua | a subagent would start with no limit, so a depth-0 child could spawn
+depth-env-ignored | skills/rex-teams/scripts/spawn.lua | local allowed = os.getenv("REX_TEAMS_DEPTH") | local allowed = nil | tests/spawn.lua | a subagent's own limit would be ignored, and a depth-0 child could spawn
+report-no-close | skills/rex-teams/scripts/spawn.lua | close my tab: " .. close) | close my tab: ") | tests/spawn.lua | the parent would get a report with no command to close the child's tab
+report-block-literal | skills/rex-teams/scripts/spawn.lua | .. '"$REX_BLOCK"' .. | .. "'$REX_BLOCK'" .. | tests/spawn.lua | the close command would name $REX_BLOCK literally instead of the child's block
+kickoff-no-report-md | skills/rex-teams/scripts/spawn.lua | local report = lib.dir .. "report.md" | local report = lib.dir .. "prompt.md" | tests/spawn.lua | the child would read a file that doesn't exist for how to report
+kickoff-no-task | skills/rex-teams/scripts/spawn.lua | local task = lib.locate(session, me, { tostring(a.task) })[1] | local task = tostring(a.task) | tests/spawn.lua | a relative task path would be read from the child's cwd, not the parent's
+
+# decision 014 items 6-9: one name rule, one reply command, files to the inbox, one output pattern (bakeoff round 2, b2-address)
+name-no-tabs | skills/rex-teams/scripts/lib.lua | kinds = { "block", "window" } | kinds = { "block" } | tests/hosts.lua | a one-pane tab's label, the name team.lua shows, would be "not found" (R7)
+name-split-tab-picks | skills/rex-teams/scripts/lib.lua | if #tab.blocks == 1 then block = tab.blocks[1].block_id else split = #tab.blocks end | block = tab.blocks[1].block_id | tests/hosts.lua | a split tab's label would send to one of its panes, chosen by Rex's order (R7)
+name-tab-and-pane-twice | skills/rex-teams/scripts/lib.lua | if not seen[block or c.window_id] then | if true then | tests/hosts.lua | a one-pane tab named like its pane would count as two choices, and be refused as ambiguous (R7)
+name-ambiguous-picks | skills/rex-teams/scripts/lib.lua | if #choices == 1 and last.block then | if #choices >= 1 and last.block then | tests/hosts.lua | an ambiguous name would go to the last match instead of listing the choices (R7)
+host-id-unknown | skills/rex-teams/scripts/lib.lua | if h.host.host_id == host then return h.host.label end | | tests/hosts.lua | host= a host ID, as every reply command has, would be refused (R8)
+host-own-id-remote | skills/rex-teams/scripts/lib.lua | if host == lib.host_id() then return end | | tests/hosts.lua | a reply to a sender on your own host, named by its ID, would be refused (R8)
+host-id-as-label | skills/rex-teams/scripts/lib.lua | error("this Rex has no host with ID " .. host .. ". Add it with rex hosts add, then try again", 0) | return host | tests/hosts.lua | an unknown host ID would get Rex's "no host named" instead of saying how to add the host (R8)
+header-no-host | skills/rex-teams/scripts/postman.lua | lib.send_command(from_block, "<reply>", lib.host_id()) | lib.send_command(from_block, "<reply>") | tests/hosts.lua | a reply from another host would go to a block on its own host, which isn't there (R8)
+team-host-label-only | skills/rex-teams/scripts/team.lua | local host = lib.host(a.host and tostring(a.host)) | local host = a.host and tostring(a.host) | tests/hosts.lua | team.lua host= would refuse the host ID that every header names (R8)
+script-absolute | skills/rex-teams/scripts/lib.lua | if home and path:sub(1, #home + 1) == home .. "/" then | if false then | tests/send_command.lua | a reply command would name the sender's home folder, which isn't there on the receiver's host (R8)
+local-files-not-copied | skills/rex-teams/scripts/postman.lua | if not host then return copy(files, inbox) end | if not host then return end | tests/files.lua | a message on this host would name inbox files that were never copied (R9)
+local-files-not-queued | skills/rex-teams/scripts/postman.lua | files = #paths > 0 and paths or nil, | files = host and #paths > 0 and paths or nil, | tests/files.lua | the postman wouldn't copy files on this host, so the inbox paths in the message lead nowhere (R9)
+local-root-asked | skills/rex-teams/scripts/lib.lua | if not host then return lib.root end | | tests/files.lua | files on this host would be named under a root read from the receiver's terminal, not the postman's (R9)
+tabs-none | skills/rex-teams/scripts/lib.lua | host).windows or {}) do | host).windows) do | tests/hosts.lua | team.lua host= would crash on a host whose postman session has no tabs
+args-frontier | skills/rex-teams/scripts/lib.lua | (" " .. usage):find("[^%w]" .. | usage:find("%f[%w]" .. | tests/lint.lua | Rex's Lua has no %f, so every script would refuse every argument (caught live, not by luajit)
+name-caller-ignored | skills/rex-teams/scripts/postman.lua | local session, block = lib.target(host, to, o.from) | local session, block = lib.target(host, to) | tests/hosts.lua | a name in your own session and another would be refused as ambiguous, though team.lua shows you only yours
+name-no-preference | skills/rex-teams/scripts/lib.lua | if f.session == mine then near[#near + 1] = f end | | tests/hosts.lua | the caller's session wouldn't come first, so a name team.lua shows you could be ambiguous
+name-only-near | skills/rex-teams/scripts/lib.lua | for _, f in ipairs(#near > 0 and near or found) do | for _, f in ipairs(near) do | tests/hosts.lua | a name only in another session on this host would be "not found"
+name-near-through-host | skills/rex-teams/scripts/lib.lua | local mine = #found > 1 and not host and caller and lib.target(nil, caller) | local mine = #found > 1 and caller and lib.target(nil, caller) | tests/hosts.lua | with host=, a session there sharing your session's ID would win, though team.lua host= lists every session as one set

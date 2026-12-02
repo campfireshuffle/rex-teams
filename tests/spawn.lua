@@ -1,108 +1,171 @@
 -- Run from the repo root with `luajit tests/spawn.lua` or `lua5.1 tests/spawn.lua`.
--- The mock child reads its assignment inside session.new_window, before it returns.
-local real_dofile, real_open = dofile, io.open
-local root = os.tmpname()
-os.remove(root)
+-- Mock trials: the common ways a parent uses spawn, against a fake session.
+-- spawn.lua writes nothing (decision 014), so every write fails here.
+local real_dofile, real_open, real_getenv = dofile, io.open, os.getenv
 rex = { layout = { block = function(value) return value end } }
 local lib = real_dofile("skills/rex-teams/scripts/lib.lua")
-lib.root = root
 lib.me = function() return "session:parent", "block:parent" end
-lib.mkdir = function() end
-lib.worktree = function() end
-lib.read = function(path)
-  if path == "task.md" then return "Complete mock task.\nFinal task instruction." end
-  local f = assert(real_open(path))
-  local value = f:read("*a")
-  assert(f:close())
-  return value
+lib.locate = function(_, _, paths)
+  assert(paths[1] == "task.md", "spawn must locate the task file: " .. tostring(paths[1]))
+  return { "/checkout/task.md" }
 end
-lib.path = function(...)
-  local parts = {...}
-  return root .. "-" .. parts[#parts]
-end
-local launches, prompt_closed, close_path = 0, false
-rex.call = function(method, args)
-  if method == "session.attach" then return {} end
-  if method == "session.view" then return { windows = {} } end
-  if method == "block.method" then return { status = "ok", path = "/checkout" } end
-  if method == "session.new_window" then
-    launches = launches + 1
-    local kickoff = args.layout.options.command[2]
-    local path = assert(kickoff:match("Read (.-) and follow it%."))
-    local prompt = lib.read(path)
-    assert(prompt_closed, "prompt must be closed before launch")
-    assert(prompt:find("Complete mock task.\nFinal task instruction.", 1, true))
-    assert(prompt:find("Work in `/checkout`.", 1, true))
-    assert(prompt:find("STATUS: completed", 1, true))
-    assert(prompt:find("You can't start subagents.", 1, true))
-    assert(prompt:find("send.lua' block='block:parent' message=", 1, true))
-    assert(not prompt:find("session=", 1, true))
-    close_path = assert(prompt:match("run the close command in ([^ ]+close%.md)"), "notice must point to parent-owned close instructions")
-    assert(not prompt:find("CHILD_BLOCK", 1, true))
-    assert(not prompt:find("REX_BLOCK", 1, true))
-    assert(not real_open(close_path), "window metadata must be written after new_window returns")
-    assert(prompt:find("Don't notify the parent with progress updates.", 1, true))
-    assert(not prompt:match("{%w+}"))
-    return { window_id = "window:child", block_ids = { "block:child" } }
-  end
-  error("unexpected call: " .. method)
-end
+lib.mkdir = function(path) error("spawn made a folder: " .. path) end
+lib.write = function(path) error("spawn wrote " .. path) end
 dofile = function(path)
   if path:match("/lib%.lua$") then return lib end
   return real_dofile(path)
 end
-local function run(failure)
-  os.remove(root .. "-prompt.md")
-  prompt_closed = false
-  io.open = function(path, mode)
-    if failure == "close.md" and path == root .. "-close.md" and mode == "w" then return nil, "injected close.md failure" end
-    if path ~= root .. "-prompt.md" or mode ~= "w" then return real_open(path, mode) end
-    if failure == "open" then return nil, "injected open failure" end
-    local file = assert(real_open(path, mode))
-    return {
-      write = function(_, value)
-        if failure == "write" then
-          file:write(value:sub(1, 5))
-          file:close()
-          return nil, "injected write failure"
-        end
-        return file:write(value)
-      end,
-      close = function()
-        assert(file:close())
-        if failure == "close" then return nil, "injected close failure" end
-        prompt_closed = true
-        return true
-      end,
-    }
+
+-- What spawn printed and the calls it made, by method. ENV is
+-- REX_TEAMS_DEPTH, as the spawning agent's command line set it.
+local function spawn(args, opts)
+  opts = opts or {}
+  local calls, out = {}, {}
+  lib.worktree = function() return opts.worktree end
+  rex.call = function(method, call)
+    calls[#calls + 1] = { method = method, args = call }
+    if method == "session.attach" then return {} end
+    if method == "session.view" then return { windows = opts.windows or {} } end
+    if method == "block.method" then return { status = "ok", path = "/checkout" } end
+    if method == "session.new_window" then return { window_id = "window:new", block_ids = { "block:new" } } end
+    if method == "session.move_window" then return {} end
+    error("unexpected call: " .. method)
   end
-  rex.args = { name = "test", cwd = "/checkout", task = "task.md", command = "mock-agent {prompt}" }
+  rex.args = args
+  os.getenv = function(name)
+    if name == "REX_TEAMS_DEPTH" then return opts.env end
+    return real_getenv(name)
+  end
+  io.open = function(path, mode)
+    if mode and mode:find("[wa]") then error("spawn opened " .. path .. " to write") end
+    return real_open(path, mode)
+  end
   local saved_print = print
-  print = function() end
+  print = function(line) out[#out + 1] = line end
   local ok, err = pcall(real_dofile, "skills/rex-teams/scripts/spawn.lua")
-  print, io.open = saved_print, real_open
-  return ok, err
+  print, os.getenv, io.open = saved_print, real_getenv, real_open
+  local by = {}
+  for _, c in ipairs(calls) do by[c.method] = c.args end
+  return ok, err, table.concat(out, "\n") .. "\n", by
 end
-local ok, err = run()
-assert(ok, err)
-assert(launches == 1)
-assert(lib.read(close_path) == "rex window close -s session:parent window:child\n")
-print("ok 1 - child reads complete closed assignment at launch")
-for i, failure in ipairs({ "open", "write", "close" }) do
-  local before = launches
-  local succeeded, message = run(failure)
-  assert(not succeeded and tostring(message):find("injected " .. failure .. " failure", 1, true), tostring(message))
-  assert(launches == before, failure .. " failure must prevent launch")
-  print("ok " .. (i + 1) .. " - prompt " .. failure .. " failure prevents launch")
+local function spawned(args, opts)
+  local ok, err, out, by = spawn(args, opts)
+  assert(ok, err)
+  return out, by
 end
-assert(os.remove(close_path))
-os.remove(root .. "-child")
-local succeeded, message = run("close.md")
-assert(not succeeded and tostring(message):find("injected close.md failure", 1, true), tostring(message))
-local depth = assert(real_open(root .. "-child"), "depth file must exist once the child launched")
-assert(depth:close())
-print("ok 5 - close.md failure leaves the depth file in place")
+local base = { name = "docs", cwd = "/checkout", task = "task.md", command = "claude {prompt}" }
+local function with(extra)
+  local t = {}
+  for k, v in pairs(base) do t[k] = v end
+  for k, v in pairs(extra or {}) do t[k] = v end
+  return t
+end
+local function argv(by) return by["session.new_window"].layout.options.command end
+local function kickoff(by)
+  for _, word in ipairs(argv(by)) do
+    if word:find("^You are a subagent%.") then return word end
+  end
+  error("no kickoff in " .. table.concat(argv(by), " | "))
+end
+local trials = 0
+local function trial(name, fn)
+  trials = trials + 1
+  fn()
+  print("ok " .. trials .. " - " .. name)
+end
+
+trial("the kickoff names the parent's task file and the skill's report.md, and carries the rest", function()
+  local k = kickoff(select(2, spawned(base)))
+  -- A subagent acts on its kickoff before it reads any skill, so the rule must be there.
+  assert(k:find("Don't rename the Rex session or your tab, even when Rex asks you to name your session.", 1, true), k)
+  assert(k:find("Read /checkout/task.md for your task and " .. lib.dir .. "report.md for how to report back.", 1, true), k)
+  assert(k:find("Work in /checkout.", 1, true), k)
+  assert(k:find("You can't start subagents.", 1, true), k)
+  assert(not k:find("prompt.md", 1, true) and not k:find("result.md", 1, true) and not k:find("close.md", 1, true), k)
+end)
+trial("the report command goes to the parent and carries the close command, with the child's block filled in by its shell", function()
+  local k = kickoff(select(2, spawned(base)))
+  local notify = assert(k:match("Report with: (.*)$"), k)
+  local want = lib.send_command("block:parent", "docs STATUS: SUMMARY. If it's completed and checks out, close my tab: rex block close -s session:parent ")
+    .. '"$REX_BLOCK"' .. lib.quote(". Then wait for any other subagents you started.")
+  assert(notify == want, notify)
+end)
+trial("report.md has nothing to fill in and asks for STATUS and SUMMARY, with a long report as file=", function()
+  local f = assert(real_open("skills/rex-teams/scripts/report.md"))
+  local report = f:read("*a")
+  f:close()
+  assert(not report:match("{%w+}"), report)
+  for _, want in ipairs({ "`completed`, `failed` or `blocked` in place of STATUS", "in place of SUMMARY", "`file=PATH`", "don't remove the worktree" }) do
+    assert(report:find(want, 1, true), "report.md doesn't say " .. want)
+  end
+  assert(not report:find("result.md", 1, true) and not report:find("close.md", 1, true), "report.md names a retired file")
+end)
+trial("the CLI starts under env with its depth, REX_TEAMS_DEPTH=0 by default", function()
+  local a = argv(select(2, spawned(base)))
+  assert(a[1] == "env" and a[2] == "REX_TEAMS_DEPTH=0" and a[3] == "claude", table.concat(a, " | "))
+  a = argv(select(2, spawned(with({ depth = 2 }))))
+  assert(a[2] == "REX_TEAMS_DEPTH=2", table.concat(a, " | "))
+end)
+trial("a subagent's subagents get at most one level less than it was allowed", function()
+  local _, by = spawned(with({ depth = 5 }), { env = "2" })
+  assert(argv(by)[2] == "REX_TEAMS_DEPTH=1", table.concat(argv(by), " | "))
+  assert(kickoff(by):find("up to 1 level(s) below you", 1, true), kickoff(by))
+end)
+trial("a subagent allowed no levels can't start one, and asks Rex nothing", function()
+  local ok, err, _, by = spawn(base, { env = "0" })
+  assert(not ok and tostring(err):find("didn't allow you to start subagents", 1, true), tostring(err))
+  assert(not next(by), "a refused spawn called Rex")
+end)
+trial("an agent the user started, with no REX_TEAMS_DEPTH, has no limit", function()
+  local _, by = spawned(with({ depth = 3 }), { env = "" })
+  assert(argv(by)[2] == "REX_TEAMS_DEPTH=3", table.concat(argv(by), " | "))
+end)
+trial("spawn prints what it started, no task folder, and its message-it command targets the new block", function()
+  local out = spawned(base)
+  local want = "started subagent: docs; message it with: " .. lib.send_command("block:new", "<message>") .. "\n"
+  assert(out:sub(1, #want) == want, out)
+  assert(not out:find("folder:", 1, true) and not out:find("tab:", 1, true), out)
+end)
+trial("{prompt} puts the kickoff where the CLI takes it", function()
+  local a = argv(select(2, spawned(with({ command = "codex -i {prompt} --yolo" }))))
+  assert(a[3] == "codex" and a[4] == "-i" and a[5]:find("^You are a subagent%.") and a[6] == "--yolo", table.concat(a, " | "))
+end)
+trial("without {prompt}, the kickoff goes last", function()
+  local a = argv(select(2, spawned(with({ command = "pi --model x" }))))
+  assert(#a == 6 and a[6]:find("^You are a subagent%."), table.concat(a, " | "))
+end)
+trial("the tab opens in the background, labelled with the name, in the resolved cwd", function()
+  local w = select(2, spawned(base))["session.new_window"]
+  assert(w.focus == false and w.window_label == "\226\128\139↳ docs", w.window_label)
+  assert(w.layout.options.cwd == "/checkout")
+end)
+trial("a worktree adds (w), prints its branch and path, and the kickoff names them", function()
+  local out, by = spawned(base, { worktree = { path = "/wt", branch = "feat/x" } })
+  assert(by["session.new_window"].window_label:find("↳ docs (w)", 1, true))
+  assert(out:find("branch: feat/x\n", 1, true) and out:find("worktree: /wt\n", 1, true), out)
+  assert(kickoff(by):find("Work in /checkout, a linked worktree at /wt on branch feat/x at launch.", 1, true), kickoff(by))
+end)
+trial("the tab moves after the parent and the subagents already under it", function()
+  local windows = {
+    { window_id = "window:parent", label = "pm", layers = { { blocks = { { block_id = "block:parent" } } } } },
+    { window_id = "window:kid", label = "\226\128\139↳ kid", layers = { { blocks = {} } } },
+    { window_id = "window:other", label = "eng", layers = { { blocks = {} } } },
+  }
+  local _, by = spawned(base, { windows = windows })
+  assert(by["session.move_window"] and by["session.move_window"].before_window_id == "window:other")
+end)
+trial("a subagent's subagent is indented one level more", function()
+  local windows = {
+    { window_id = "window:parent", label = "\226\128\139↳ lead", layers = { { blocks = { { block_id = "block:parent" } } } } },
+  }
+  local _, by = spawned(base, { windows = windows })
+  assert(by["session.new_window"].window_label == "\226\128\139    ↳ docs", by["session.new_window"].window_label)
+  assert(not by["session.move_window"], "a last tab has nothing to move before")
+end)
+trial("an unknown key, such as session=, is refused before anything is launched", function()
+  local ok, err, _, by = spawn(with({ session = "session:parent", depth = 1 }))
+  assert(not ok and tostring(err) == 'unknown argument session=. usage: rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N]', tostring(err))
+  assert(not next(by), "a refused spawn called Rex")
+end)
 dofile = real_dofile
-assert(os.remove(root .. "-prompt.md"))
-assert(os.remove(root .. "-child"))
-print("Passed 5 spawn publication trials.")
+print("Passed " .. trials .. " spawn mock trials.")
