@@ -84,7 +84,7 @@ function lib.host(host)
 end
 
 -- The tabs of SESSION on HOST, attached, in order, each with its panes'
--- blocks. Rex leaves windows out of a session with none, such as the
+-- blocks and its layers, as session.view gives them. Rex leaves windows out of a session with none, such as the
 -- postman's.
 function lib.tabs(session, host)
   lib.attach(session, host)
@@ -94,7 +94,7 @@ function lib.tabs(session, host)
     for _, layer in ipairs(window.layers) do
       for _, block in ipairs(layer.blocks) do blocks[#blocks + 1] = block end
     end
-    tabs[#tabs + 1] = { id = window.window_id, label = window.label, blocks = blocks }
+    tabs[#tabs + 1] = { id = window.window_id, label = window.label, blocks = blocks, layers = window.layers }
   end
   return tabs
 end

@@ -79,6 +79,38 @@ for i, tab in ipairs(windows) do
 end
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
+-- Pane children stack in one column beside the parent (a row for above
+-- and below), in spawn order and equal sizes, so the parent keeps half its
+-- pane however many it starts (decision 015). The first splits the parent;
+-- each later one joins the smallest part of the layout that holds the
+-- parent's other pane children and not the parent.
+local anchor, axis, side, ratio = me, split and split[1], split and split[2], 0.5
+if split and parent then
+  local tab, labels, kids = windows[parent], {}, 0
+  local function kid(id) return id ~= me and level(labels[id]) == parent_level + 1 end
+  for _, b in ipairs(tab.blocks) do
+    labels[b.block_id] = lib.label(tab, b)
+    if kid(b.block_id) then kids = kids + 1 end
+  end
+  -- How many of the parent's pane children NODE holds, and whether it holds the parent.
+  local function walk(node)
+    local n, mine = kid(node.block_id) and 1 or 0, node.block_id == me
+    if node.split then
+      local n1, mine1 = walk(node.split.before)
+      local n2, mine2 = walk(node.split.after)
+      n, mine = n1 + n2, mine1 or mine2
+    end
+    if kids > 0 and n == kids and not mine and anchor == me then
+      anchor, side, ratio = node.block_id or node.split.split_id, "after", kids / (kids + 1)
+      axis = node.split and node.split.direction or (split[1] == "horizontal" and "vertical" or "horizontal")
+    end
+    return n, mine
+  end
+  for _, layer in ipairs(tab.layers or {}) do
+    if layer.layout then walk(layer.layout) end
+  end
+end
+
 local layout = rex.layout.block{
   flavor = "com.superlogical.terminal.shell",
   label = label,
@@ -87,7 +119,7 @@ local layout = rex.layout.block{
 local created
 if split then
   created = lib.call("session.new_split", {
-    session_id = session, anchor_id = me, direction = split[1], side = split[2], focus = false, layout = layout,
+    session_id = session, anchor_id = anchor, direction = axis, side = side, ratio = ratio, focus = false, layout = layout,
   })
 else
   created = lib.call("session.new_window", { session_id = session, window_label = label, focus = false, layout = layout })
