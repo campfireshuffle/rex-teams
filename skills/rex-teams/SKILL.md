@@ -1,16 +1,16 @@
 ---
 name: rex-teams
-description: Work with other agents inside Rex. Start Claude, Codex, Pi or other agent CLIs as subagents in background tabs, message them mid-task, and get woken when they report. Message teammates, the long-running agents the user keeps in labeled Rex tabs or panes. Use when the user asks you to delegate, run tasks in parallel, get a second opinion, talk to a teammate, or set a one-time or recurring alarm.
+description: Work with other agents inside Rex. Start Claude, Codex, Pi or other agent CLIs as subagents in background tabs or panes, message them mid-task, and get woken when they report. Message teammates, the long-running agents the user keeps in labeled Rex tabs or panes. Use when the user asks you to delegate, run tasks in parallel, get a second opinion, talk to a teammate, or set a one-time or recurring alarm.
 ---
 
 # Rex teams
 
-- **Subagents** are agents you start for a task, in `↳` tabs next to yours. They report back, and you close them.
+- **Subagents** are agents you start for a task, in `↳` tabs or panes. They report back, and you close them.
 - **Teammates** are agents the user set up, in the other labeled tabs and panes of your session. They stay open.
 
 Run the scripts with `rex do <skill>/scripts/<name>.lua key=value …`. Each prints `<what happened>: <id or name>`, often with `; <next step>`. `send.lua` hands a one-line message to the postman and returns. The postman, one per Rex host, types it into the other agent's terminal at once, even mid-turn, so nobody polls. Every message starts with a header that names the sender and gives the command to reply.
 
-Don't rename the Rex session or your tab, even when Rex asks you to name your session. They belong to the user, and labels are how agents find each other.
+Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. They belong to the user, and labels are how agents find each other.
 
 ## Subagents
 
@@ -25,9 +25,11 @@ Don't rename the Rex session or your tab, even when Rex asks you to name your se
 
    `command` is split on spaces. Put `{prompt}` where the CLI takes its first prompt, as in `command="<agent> -i {prompt}"`. Without it, the prompt goes last.
 
-   Spawn opens a background tab labeled `↳ <name>` next to yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
+   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
 
-   Run spawns one after another, not in the background. The agents still work in parallel, and their tabs stay in order.
+   If the user asks for a pane, a split or an agent beside you, add `split=right` (or `left`, `above`, `below`). Later pane children stack with the first, and you keep half your pane.
+
+   Run spawns one after another, not in the background. The agents still work in parallel, and they stay in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you. For a long task, set a check-in alarm on yourself first.
 
 Use a different agent CLI from yours only when the user asks or a second opinion is the point. A subagent can't start subagents unless you pass `depth=N`, the number of levels it may start below it. Do that only when the user's request calls for nesting.
@@ -45,23 +47,23 @@ Start independent subagents together. Handle each report as it arrives, and end 
 
 ### When a report arrives
 
-A report is a message from the subagent: its name, `completed`, `failed` or `blocked`, and a summary. A long report comes as an attached file. The message ends with the command that closes the subagent's tab.
+A report is a message from the subagent: its name, `completed`, `failed` or `blocked`, and a summary. A long report comes as an attached file. The message ends with the command that closes the subagent.
 
 - `completed`: check the claims that matter, then run the close command, unless you expect a follow-up soon.
 - `blocked`: answer with the reply command in the header, or ask the user.
-- `failed`: tell the user, and leave the tab open.
+- `failed`: tell the user, and leave it open.
 
-Closing a tab leaves its worktree. Keep it until its changes are reviewed and integrated, or if spawning failed. Never force-remove uncommitted work. Before your final report, propose removing the worktrees you made and no longer need.
+Closing a subagent leaves its worktree. Keep it until its changes are reviewed and integrated, or if spawning failed. Never force-remove uncommitted work. Before your final report, propose removing the worktrees you made and no longer need.
 
 ### Follow up
 
 While the child is open, send it more work with its `message it with:` command, or find it with `team.lua`. It reports again the same way.
 
-If you closed it, find its saved conversation, which starts with its kickoff: `You are a subagent. Don't rename the Rex session or your tab, even when Rex asks you to name your session. Read <task file> for your task and <skill>/scripts/report.md for how to report back.` Work out that CLI's resume command, write the follow-up to a new task file, and spawn again with `command="<resume command>"`. Use the kept worktree as `cwd` if the work needs its changes. The new kickoff carries a new report command, with a new close command.
+If you closed it, find its saved conversation, which starts with its kickoff: `You are a subagent. Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. Read <task file> for your task and <skill>/scripts/report.md for how to report back.` Work out that CLI's resume command, write the follow-up to a new task file, and spawn again with `command="<resume command>"`. Use the kept worktree as `cwd` if the work needs its changes.
 
 ## Teammates
 
-Teammates are the labeled tabs and panes in your session that aren't `↳` tabs.
+Teammates are the labeled tabs and panes in your session not marked `↳`.
 
 ```sh
 rex do <skill>/scripts/team.lua
@@ -71,7 +73,7 @@ It prints `you: <name>` for you, and `agent: <name>; message it with: <command>`
 
 To reply to a message, run the command in its header, with your text in place of `<reply>`. Its `host=` is the sender's host ID, so it runs as printed on any host.
 
-`send.lua` prints `queued for <name>: <id>; you'll hear back only if it can't be delivered`. Don't wait or check. The receiver's CLI decides when to act on it. If it can't be delivered (the pane is gone, its program exited, the paste failed, or its host was unreachable for 10 minutes), a message from `rex-teams postman` says why and quotes your text. It won't retry.
+`send.lua` prints `queued for <name>: <id>; you'll hear back only if it can't be delivered`. Don't wait or check. The receiver's CLI decides when to act on it. If it can't be delivered, a message from `rex-teams postman` says why and quotes your text. It won't retry.
 
 The commands are quoted for POSIX shells. Write your text inside the single quotes, and write a `'` as `'\''` (`''` in PowerShell).
 
@@ -85,9 +87,9 @@ The commands are quoted for POSIX shells. Write your text inside the single quot
 `block=` takes one of:
 
 - a block ID, or its last 6 or more characters;
-- a name as `team.lua` shows it: a pane's label, or the label of a tab with one pane.
+- a name as `team.lua` shows it: a pane's label, or its tab's label if Rex calls the pane `shell`.
 
-Every script and host uses this rule. A split tab's label is refused; name one of its panes. A name is looked up where `team.lua` looks, then in this host's other sessions. A tie fails and lists them. Short IDs like `77e564`, read as a number, get mangled by `rex do` (#38); use the full ID.
+If two panes go by their tab's label, use an ID. A name is looked up where `team.lua` looks, then in this host's other sessions. A tie fails and lists them. Short IDs like `77e564`, read as a number, get mangled by `rex do` (#38); use the full ID.
 
 `host=` reaches another Rex host. It takes a label from `rex hosts` or a Rex host ID; leave it out, or give your own host's ID, for this host. `team.lua host=<host>` lists every session there. An unknown host is refused; tell the user instead of retrying.
 

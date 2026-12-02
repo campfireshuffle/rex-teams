@@ -99,8 +99,8 @@ No script names an agent CLI, `/tmp` or a root of its own; `tests/lint.lua` chec
 flowchart TD
   Q["block="] --> K{"What matches?"}
   K -->|"nothing"| Z["Refused: not found"]
-  K -->|"one block, or a one-pane tab"| B["That block"]
-  K -->|"a split tab"| X["Refused: name a pane"]
+  K -->|"one block, a one-pane tab, or a split tab with one pane going by its label"| B["That block"]
+  K -->|"a split tab with no pane, or several, going by its label"| X["Refused: name a pane"]
   K -->|"several"| N{"Any in the sender's session?"}
   N -->|"yes: keep those"| C{"How many?"}
   N -->|"no: keep all"| C
@@ -108,13 +108,15 @@ flowchart TD
   C -->|"several"| L["Refused, listing the choices"]
 ```
 
-A block matches by its ID, its last 6 or more characters, or a pane's label. The sender's session is preferred only without `host=`. `host=` is a label, for `rex.server(label)`, or a host ID: its label in `rex hosts --json`, or this host for its own ID. An unknown one is refused. Ordinary message headers name the sender and how to reply, the same on every host:
+A block matches by its ID, its last 6 or more characters, or a pane's label. team.lua names a block by its own label, or by its tab's label if Rex calls it `shell`, so a subagent keeps its name when it moves between a tab and a split, and a parent keeps its tab's name after a pane spawn. The sender's session is preferred only without `host=`. `host=` is a label, for `rex.server(label)`, or a host ID: its label in `rex hosts --json`, or this host for its own ID. An unknown one is refused. Ordinary message headers name the sender and how to reply, the same on every host:
 
 ```
 Reply by running: rex do ~/'<path>/send.lua' host='<this host's ID>' block='<sender>' message='<reply>'
 ```
 
-**Spawn and report.** `spawn.lua` opens a background tab running the agent CLI with its task, checkout, whether it may start subagents, and how to report. The child reports with `send.lua`, so the report is an ordinary message. The parent checks it and closes the child's tab.
+**Spawn and report.** `spawn.lua` opens a background tab, or with `split=` a pane beside the parent, running the agent CLI with its task, checkout, whether it may start subagents, and how to report. The child reports with `send.lua`, so the report is an ordinary message. The parent checks it and closes the child.
+
+**Pane placement.** The first pane child splits the parent in half on the side asked. Later ones join the end of the other half of the split that directly holds the parent, if that half holds only deeper-indented panes, so they stack in one column (or row) in spawn order and the parent keeps half its pane. If that half holds a teammate or a sibling, the parent splits again, so a child never lands in a cousin's stack. Each new child takes an equal share of the stack when it's added; closing one leaves the others as Rex collapses its split. Spawn makes no resize calls.
 
 **Cross-host.** With `send.lua host=ws`, the postman here resolves the address on ws and keeps the message in this host's outbox. It delivers in this order: `exists`, then the copy of any files, then saving `pasted_at`, then `type`. Rex calls go through `rex.server("ws")`, and files go by `rex cp` into the inbox in ws's root. On this host, files are copied straight into this root's inbox.
 

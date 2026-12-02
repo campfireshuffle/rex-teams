@@ -4,8 +4,8 @@
 --
 -- With host=, a label from `rex hosts` or a Rex host ID, it lists every
 -- session on that host. Each line is `agent: NAME; message it with: COMMAND`.
--- Tabs prefixed with a possibly indented ↳ are subagents. Teammates are the other labeled tabs
--- and panes. An agent whose CLI reports its status (OSC 7501) shows it: working, idle or
+-- Tabs and panes prefixed with a possibly indented ↳ are subagents. Teammates are the other
+-- labeled tabs and panes. An agent whose CLI reports its status (OSC 7501) shows it: working, idle or
 -- blocked. An agent in a linked worktree on this host also shows its branch and worktree.
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")

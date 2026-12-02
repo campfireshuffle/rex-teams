@@ -78,6 +78,7 @@ local function reset()
         { label = "Chief", { id = "block:me-000000-aaaaaa" } },
         { label = "Helper", { id = "block:peer-00000-bbbbbb" } },
         { label = "Pair", { id = "block:left-00000-ffffff", label = "Left" }, { id = "block:right-0000-999999" } },
+        { label = "Shells", { id = "block:sh1-00000-131313" }, { id = "block:sh2-00000-242424" } },
       } },
     }),
     ws = server("ws", "bbbb2222-0000-0000-0000-00000000000b", {
@@ -205,6 +206,7 @@ local local_names = {
   { "00-bbbbbb", "block:peer-00000-bbbbbb" }, -- or more
   { "Helper", "block:peer-00000-bbbbbb" }, -- a one-pane tab's label
   { "Left", "block:left-00000-ffffff" }, -- a pane's label in a split tab
+  { "Pair", "block:right-0000-999999" }, -- a split tab's label, for the one pane that goes by it
 }
 local far_names = {
   { "block:far-00000-cccccc", "block:far-00000-cccccc" },
@@ -281,9 +283,9 @@ check("R7 a name is looked up first where team.lua looks: your session, or every
   local _, err = run("send.lua", { host = "ws", block = "Helper", message = "hi" })
   assert(has(err, "block:fh1-00000-777777 (Helper, in far)") and has(err, "block:fh2-00000-888888 (Helper, in twin)"), err)
 end)
-check("R7 a split tab's label is refused on this host too, and a one-pane tab and its pane are one choice", function()
+check("R7 a split tab's label is refused on this host too if several panes go by it, and a one-pane tab and its pane are one choice", function()
   reset()
-  fails("send.lua", { block = "Pair", message = "hi" }, "block Pair is a tab with 2 panes; name one of its panes")
+  fails("send.lua", { block = "Shells", message = "hi" }, "block Shells is a tab with 2 panes; name one of its panes")
   -- Chief's tab and its pane are both named Chief: one block, not two.
   servers[""].sessions["session:me"].tabs[1][1].label = "Chief"
   assert(run("send.lua", { block = "Chief", message = "hi" }))
@@ -388,7 +390,7 @@ check("R8 team.lua host= takes a host ID too", function()
   assert(run("team.lua", { host = WS }))
   assert(has(table.concat(printed, "\n"), " host='ws' block='block:far-00000-cccccc'"), table.concat(printed, "\n"))
 end)
-check("R7 every name team.lua prints reaches its agent; an unlabelled pane in a split tab, named by its tab, is refused", function()
+check("R7 every name team.lua prints reaches its agent, unless two unlabelled panes in a split tab share their tab's name", function()
   reset()
   assert(run("team.lua", {}))
   local reached = 0
@@ -396,7 +398,7 @@ check("R7 every name team.lua prints reaches its agent; an unlabelled pane in a 
     local name, block = line:match("^agent: (.-); message it with: .* block='([^']+)'")
     if name then
       local ok, session, found = pcall(lib.target, nil, name)
-      if name == "Pair" then
+      if name == "Shells" then
         assert(not ok and has(session, "name one of its panes"), tostring(session))
       else
         assert(ok and found == block, name .. " reached " .. tostring(found))
@@ -404,7 +406,7 @@ check("R7 every name team.lua prints reaches its agent; an unlabelled pane in a 
       end
     end
   end
-  assert(reached == 2, reached)
+  assert(reached == 3, reached)
 end)
 check("team.lua host= shows the status a remote agent reports, and nothing for one that doesn't", function()
   reset()

@@ -2,7 +2,7 @@
 
 ![Claude starts three subagents in Rex, and they run side by side](media/hero.webp)
 
-Run subagents inside Superlogical's [Rex terminal](https://rex.superlogical.com), across agent harnesses. A parent agent starts Claude Code, Codex, Pi, OpenCode or another agent CLI in a background tab, gets its report, and closes the tab when it's done. The skill also lets agents message long-running teammates and set one-time or recurring alarms.
+Run subagents inside Superlogical's [Rex terminal](https://rex.superlogical.com), across agent harnesses. A parent agent starts Claude Code, Codex, Pi, OpenCode or another agent CLI in a background tab or a pane beside it, gets its report, and closes it when it's done. The skill also lets agents message long-running teammates and set one-time or recurring alarms.
 
 This is an unofficial community skill. Superlogical doesn't make it, so report bugs here, not to Rex.
 
