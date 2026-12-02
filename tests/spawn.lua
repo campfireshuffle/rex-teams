@@ -242,21 +242,35 @@ trial("a second pane child stacks under the first, so the parent keeps its half"
   local s = select(2, spawned(with({ split = "right" }), { windows = beside({ block_id = "block:a" }, { { block_id = "block:a", label = Z .. "↳ a" } }) }))["session.new_split"]
   assert(s.anchor_id == "block:a" and s.direction == "vertical" and s.side == "after" and s.ratio == 0.5)
   s = select(2, spawned(with({ split = "below" }), { windows = beside({ block_id = "block:a" }, { { block_id = "block:a", label = Z .. "↳ a" } }) }))["session.new_split"]
-  assert(s.anchor_id == "block:a" and s.direction == "horizontal" and s.side == "after")
+  assert(s.anchor_id == "block:a" and s.direction == "vertical" and s.side == "after")
 end)
 trial("a third joins the stack at the end, with an equal share, not a teammate pane beside it", function()
   local stack = { split = { split_id = "split:kids", direction = "vertical", before = { block_id = "block:a" }, after = { block_id = "block:b" } } }
-  local node = { split = { split_id = "split:mixed", direction = "horizontal", before = stack, after = { block_id = "block:eng" } } }
-  local blocks = { { block_id = "block:a", label = Z .. "↳ a" }, { block_id = "block:b", label = Z .. "↳ b" }, { block_id = "block:eng", label = "eng" } }
-  local s = select(2, spawned(with({ split = "right" }), { windows = beside(node, blocks) }))["session.new_split"]
+  local windows = beside(stack, { { block_id = "block:a", label = Z .. "↳ a" }, { block_id = "block:b", label = Z .. "↳ b" }, { block_id = "block:eng", label = "eng" } })
+  local layer = windows[1].layers[1]
+  layer.layout = { split = { split_id = "split:root", direction = "horizontal", before = layer.layout, after = { block_id = "block:eng" } } }
+  local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
   assert(s.anchor_id == "split:kids" and s.direction == "vertical" and s.side == "after" and math.abs(s.ratio - 2 / 3) < 1e-9, tostring(s.ratio))
 end)
-trial("a pane subagent's own children stack beside it, not with its siblings", function()
-  -- The parent is ↳ lead, in a stack with its sibling ↳ peer; its child ↳ a is under it.
-  local stack = { split = { split_id = "split:kids", direction = "vertical", before = { block_id = "block:peer" }, after = { block_id = "block:a" } } }
-  local windows = beside(stack, { { block_id = "block:peer", label = Z .. "↳ peer" }, { block_id = "block:a", label = Z .. "    ↳ a" } }, Z .. "↳ lead")
+trial("a pane subagent's own children stack beside it, not with a sibling's", function()
+  -- The parent ↳ lead has its child ↳ a beside it; its sibling ↳ peer, below, has its own child ↳ p.
+  local mine = { split = { split_id = "split:lead", direction = "horizontal", before = { block_id = "block:parent" }, after = { block_id = "block:a" } } }
+  local peer = { split = { split_id = "split:peer", direction = "horizontal", before = { block_id = "block:peer" }, after = { block_id = "block:p" } } }
+  local blocks = { { block_id = "block:parent", label = Z .. "↳ lead" }, { block_id = "block:a", label = Z .. "    ↳ a" },
+    { block_id = "block:peer", label = Z .. "↳ peer" }, { block_id = "block:p", label = Z .. "    ↳ p" } }
+  local windows = { { window_id = "window:parent", label = "pm", layers = { { blocks = blocks, layout = { split = {
+    split_id = "split:0", direction = "vertical", before = peer, after = mine } } } } } }
   local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
-  assert(s.anchor_id == "block:a" and s.layout.label == Z .. "    ↳ docs", s.anchor_id)
+  assert(s.anchor_id == "block:a" and s.direction == "vertical" and s.layout.label == Z .. "    ↳ docs", s.anchor_id)
+end)
+trial("a pane subagent's first child splits it, even when only its sibling has children", function()
+  -- The parent ↳ lead is alone in its half; its sibling ↳ peer, beside it, has its own child ↳ p.
+  local peer = { split = { split_id = "split:peer", direction = "horizontal", before = { block_id = "block:peer" }, after = { block_id = "block:p" } } }
+  local blocks = { { block_id = "block:parent", label = Z .. "↳ lead" }, { block_id = "block:peer", label = Z .. "↳ peer" }, { block_id = "block:p", label = Z .. "    ↳ p" } }
+  local windows = { { window_id = "window:parent", label = "pm", layers = { { blocks = blocks, layout = { split = {
+    split_id = "split:0", direction = "vertical", before = peer, after = { block_id = "block:parent" } } } } } } }
+  local s = select(2, spawned(with({ split = "right" }), { windows = windows }))["session.new_split"]
+  assert(s.anchor_id == "block:parent" and s.direction == "horizontal" and s.side == "after" and s.ratio == 0.5, s.anchor_id)
 end)
 dofile = real_dofile
 print("Passed " .. trials .. " spawn mock trials.")

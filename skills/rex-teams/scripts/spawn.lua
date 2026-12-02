@@ -80,34 +80,37 @@ end
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
 -- Pane children stack in one column beside the parent (a row for above
--- and below), in spawn order and equal sizes, so the parent keeps half its
--- pane however many it starts (decision 015). The first splits the parent;
--- each later one joins the smallest part of the layout that holds the
--- parent's other pane children and not the parent.
+-- and below), in spawn order and equal shares, so the parent keeps half its
+-- pane however many it starts (decision 015). The first splits the parent on
+-- the side asked. If the other half of the parent's split holds only its
+-- subagents, the next joins the end of that half instead.
 local anchor, axis, side, ratio = me, split and split[1], split and split[2], 0.5
-if split and parent then
-  local tab, labels, kids = windows[parent], {}, 0
-  local function kid(id) return id ~= me and level(labels[id]) == parent_level + 1 end
-  for _, b in ipairs(tab.blocks) do
-    labels[b.block_id] = lib.label(tab, b)
-    if kid(b.block_id) then kids = kids + 1 end
+local function half(node)
+  local s = node.split
+  if not s then return end
+  if s.before.block_id == me then return s.after, s.direction end
+  if s.after.block_id == me then return s.before, s.direction end
+  local node, across = half(s.before)
+  if node then return node, across end
+  return half(s.after)
+end
+local tab = split and parent and windows[parent]
+local stack, across = nil, nil
+for _, layer in ipairs(tab and tab.layers or {}) do
+  if layer.layout and not stack then stack, across = half(layer.layout) end
+end
+if stack then
+  local labels, kids, others = {}, 0, 0
+  for _, b in ipairs(tab.blocks) do labels[b.block_id] = level(lib.label(tab, b)) end
+  local function count(node)
+    if node.split then return count(node.split.before), count(node.split.after) end
+    if labels[node.block_id] == parent_level + 1 then kids = kids + 1 end
+    if labels[node.block_id] <= parent_level then others = others + 1 end
   end
-  -- How many of the parent's pane children NODE holds, and whether it holds the parent.
-  local function walk(node)
-    local n, mine = kid(node.block_id) and 1 or 0, node.block_id == me
-    if node.split then
-      local n1, mine1 = walk(node.split.before)
-      local n2, mine2 = walk(node.split.after)
-      n, mine = n1 + n2, mine1 or mine2
-    end
-    if kids > 0 and n == kids and not mine and anchor == me then
-      anchor, side, ratio = node.block_id or node.split.split_id, "after", kids / (kids + 1)
-      axis = node.split and node.split.direction or (split[1] == "horizontal" and "vertical" or "horizontal")
-    end
-    return n, mine
-  end
-  for _, layer in ipairs(tab.layers or {}) do
-    if layer.layout then walk(layer.layout) end
+  count(stack)
+  if others == 0 then
+    anchor, side, ratio = stack.block_id or stack.split.split_id, "after", kids / (kids + 1)
+    axis = across == "horizontal" and "vertical" or "horizontal"
   end
 end
 
