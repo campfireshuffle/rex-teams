@@ -36,14 +36,20 @@ end)
 
 check("every function ARCHITECTURE names for a script is defined in that script", function()
   -- Round 2's redo renamed the delivery policy to deliver(), and the doc kept the old name.
-  -- Names come from the Components diagram, `postman.lua (deliver, ensure, run)`,
-  -- and from each script's row in the File table, `name(` in code spans.
+  -- Names come from `script.lua (deliver, run)` lists, and from each
+  -- script's row in the File table, `name(` in code spans.
   local named = {}
   for script, list in arch:gmatch("(%w+)%.lua %(([^)]*)%)") do
     for name in list:gmatch("[%w_]+") do table.insert(named, { script, name }) end
   end
   for script, row in arch:gmatch("\n| `(%w+)%.lua` | ([^\n]*)") do
     for span in row:gmatch("`([^`]*)`") do
+      for name in span:gmatch("([%w_.]+)%(") do table.insert(named, { script, name:match("[%w_]+$") }) end
+    end
+  end
+  -- And from a script's own section, "## `postman.lua`", whose bullets name its jobs.
+  for script, section in arch:gmatch("\n## `(%w+)%.lua`\n(.-)\n## ") do
+    for span in section:gmatch("`([^`]*)`") do
       for name in span:gmatch("([%w_.]+)%(") do table.insert(named, { script, name:match("[%w_]+$") }) end
     end
   end
