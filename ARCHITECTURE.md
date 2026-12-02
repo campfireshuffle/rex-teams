@@ -99,8 +99,8 @@ No script names an agent CLI, `/tmp` or a root of its own; `tests/lint.lua` chec
 flowchart TD
   Q["block="] --> K{"What matches?"}
   K -->|"nothing"| Z["Refused: not found"]
-  K -->|"one block, or a one-pane tab"| B["That block"]
-  K -->|"a split tab"| X["Refused: name a pane"]
+  K -->|"one block, a one-pane tab, or a split tab with one pane going by its label"| B["That block"]
+  K -->|"a split tab with no pane, or several, going by its label"| X["Refused: name a pane"]
   K -->|"several"| N{"Any in the sender's session?"}
   N -->|"yes: keep those"| C{"How many?"}
   N -->|"no: keep all"| C
@@ -108,7 +108,7 @@ flowchart TD
   C -->|"several"| L["Refused, listing the choices"]
 ```
 
-A block matches by its ID, its last 6 or more characters, or a pane's label. The sender's session is preferred only without `host=`. `host=` is a label, for `rex.server(label)`, or a host ID: its label in `rex hosts --json`, or this host for its own ID. An unknown one is refused. Ordinary message headers name the sender and how to reply, the same on every host:
+A block matches by its ID, its last 6 or more characters, or a pane's label. team.lua names a block by its own label, or by its tab's label if Rex calls it `shell`, so a subagent keeps its name when it moves between a tab and a split, and a parent keeps its tab's name after a pane spawn. The sender's session is preferred only without `host=`. `host=` is a label, for `rex.server(label)`, or a host ID: its label in `rex hosts --json`, or this host for its own ID. An unknown one is refused. Ordinary message headers name the sender and how to reply, the same on every host:
 
 ```
 Reply by running: rex do ~/'<path>/send.lua' host='<this host's ID>' block='<sender>' message='<reply>'

@@ -143,7 +143,7 @@ kickoff-no-task | skills/rex-teams/scripts/spawn.lua | local task = lib.locate(s
 
 # decision 014 items 6-9: one name rule, one reply command, files to the inbox, one output pattern (bakeoff round 2, b2-address)
 name-no-tabs | skills/rex-teams/scripts/lib.lua | kinds = { "block", "window" } | kinds = { "block" } | tests/hosts.lua | a one-pane tab's label, the name team.lua shows, would be "not found" (R7)
-name-split-tab-picks | skills/rex-teams/scripts/lib.lua | if #tab.blocks == 1 then block = tab.blocks[1].block_id else split = #tab.blocks end | block = tab.blocks[1].block_id | tests/hosts.lua | a split tab's label would send to one of its panes, chosen by Rex's order (R7)
+name-split-tab-picks | skills/rex-teams/scripts/lib.lua | if #named == 1 then block = named[1] else split = #tab.blocks end | block = tab.blocks[1].block_id | tests/hosts.lua | a split tab's label would send to one of its panes, chosen by Rex's order (R7)
 name-tab-and-pane-twice | skills/rex-teams/scripts/lib.lua | if not seen[block or c.window_id] then | if true then | tests/hosts.lua | a one-pane tab named like its pane would count as two choices, and be refused as ambiguous (R7)
 name-ambiguous-picks | skills/rex-teams/scripts/lib.lua | if #choices == 1 and last.block then | if #choices >= 1 and last.block then | tests/hosts.lua | an ambiguous name would go to the last match instead of listing the choices (R7)
 host-id-unknown | skills/rex-teams/scripts/lib.lua | if h.host.host_id == host then return h.host.label end | | tests/hosts.lua | host= a host ID, as every reply command has, would be refused (R8)
@@ -177,6 +177,7 @@ split-above-after | skills/rex-teams/scripts/spawn.lua | above = { "vertical", "
 split-any-side | skills/rex-teams/scripts/spawn.lua | lib.need(not a.split or split, "split must be right, left, above, or below") | | tests/spawn.lua | a misspelt side would quietly open a tab instead of refusing
 split-in-tab | skills/rex-teams/scripts/spawn.lua | if split then\n  created | if false then\n  created | tests/spawn.lua | split= would be ignored and the subagent open in a tab
 name-by-tab | skills/rex-teams/scripts/lib.lua | return block.label ~= "shell" and block.label or tab.label or "" | return tab.label or "" | tests/me.lua | a pane pulled out into its own tab would go by Rex's "Window …" label, not its name
+split-tab-nameless | skills/rex-teams/scripts/lib.lua | if #tab.blocks == 1 or lib.label(tab, b) == tab.label then | if #tab.blocks == 1 then | tests/hosts.lua | after a pane spawn, the parent couldn't be messaged by the name team.lua shows for it
 tab-pane-unlabelled | skills/rex-teams/scripts/spawn.lua | label = label,\n | label = split and label or nil,\n | tests/spawn.lua | a tab child moved into a split would show as "shell" and lose its name
 level-by-tab | skills/rex-teams/scripts/spawn.lua | parent, parent_level = i, level(lib.label(tab, b)) | parent, parent_level = i, level(tab.label) | tests/spawn.lua | a pane subagent's children would show at the top level, not under it
 order-by-tab | skills/rex-teams/scripts/spawn.lua | level(lib.label(windows[next_tab], windows[next_tab].blocks[1])) > parent_level | level(windows[next_tab].label) > parent_level | tests/spawn.lua | a new tab would land before a pulled-out subagent pane, splitting the parent from its children

@@ -87,9 +87,9 @@ The commands are quoted for POSIX shells. Write your text inside the single quot
 `block=` takes one of:
 
 - a block ID, or its last 6 or more characters;
-- a name as `team.lua` shows it: a pane's label, or a one-pane tab's label.
+- a name as `team.lua` shows it: a pane's label, or its tab's label if Rex calls the pane `shell`.
 
-A split tab's label is refused; name one of its panes. A name is looked up where `team.lua` looks, then in this host's other sessions. A tie fails and lists them. Short IDs like `77e564`, read as a number, get mangled by `rex do` (#38); use the full ID.
+If two panes go by their tab's label, use an ID. A name is looked up where `team.lua` looks, then in this host's other sessions. A tie fails and lists them. Short IDs like `77e564`, read as a number, get mangled by `rex do` (#38); use the full ID.
 
 `host=` reaches another Rex host. It takes a label from `rex hosts` or a Rex host ID; leave it out, or give your own host's ID, for this host. `team.lua host=<host>` lists every session there. An unknown host is refused; tell the user instead of retrying.
 

@@ -84,8 +84,8 @@ function lib.host(host)
 end
 
 -- The tabs of SESSION on HOST, attached, in order, each with its panes'
--- blocks and its layers, as session.view gives them. Rex leaves windows out of a session with none, such as the
--- postman's.
+-- blocks and its layers, as session.view gives them. Rex leaves windows out
+-- of a session with none, such as the postman's.
 function lib.tabs(session, host)
   lib.attach(session, host)
   local tabs = {}
@@ -100,12 +100,13 @@ function lib.tabs(session, host)
 end
 
 -- The session, attached, and full ID of the block NAME names on HOST
--- (decision 014 item 6): a block ID, its last 6+ characters, or a name as team.lua shows
--- it, a block's label or a one-pane tab's label. Like team.lua, it looks
--- first where team.lua looks for CALLER, a full block ID: in the caller's
--- session with no HOST, or in every session on HOST. Only then does it look
--- in this host's other sessions. An ambiguous name lists the choices; a
--- split tab's label is refused.
+-- (decision 014 item 6): a block ID, its last 6+ characters, or a name as
+-- team.lua shows it: a block's label, or a tab's label for its one pane or,
+-- in a split tab, for the one pane that goes by the tab's name. Like
+-- team.lua, it looks first where team.lua looks for CALLER, a full block ID:
+-- in the caller's session with no HOST, or in every session on HOST. Only
+-- then does it look in this host's other sessions. An ambiguous name lists
+-- the choices; a split tab's label is refused if no pane, or several, go by it.
 function lib.target(host, name, caller)
   local r = lib.call("target.resolve", { queries = { name }, kinds = { "block", "window" } }, host).results[1]
   local seen, found = {}, {}
@@ -114,7 +115,11 @@ function lib.target(host, name, caller)
     if c.kind == "window" then
       for _, tab in ipairs(lib.tabs(c.session_id, host)) do
         if tab.id == c.window_id then
-          if #tab.blocks == 1 then block = tab.blocks[1].block_id else split = #tab.blocks end
+          local named = {}
+          for _, b in ipairs(tab.blocks) do
+            if #tab.blocks == 1 or lib.label(tab, b) == tab.label then named[#named + 1] = b.block_id end
+          end
+          if #named == 1 then block = named[1] else split = #tab.blocks end
         end
       end
     end
