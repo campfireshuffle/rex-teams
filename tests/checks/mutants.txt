@@ -124,6 +124,7 @@ no-immediate-delivery | skills/rex-teams/scripts/postman.lua | arm(0)\n | | test
 fixed-beat | skills/rex-teams/scripts/postman.lua | if due_at > now and due_at < soonest then soonest = due_at end | | tests/postman.lua | an alarm would fire on the 2 s beat, up to 2 s late, not at its due second (R6)
 no-retry-busy | skills/rex-teams/scripts/postman.lua | "code=client_unavailable", | | tests/postman.lua | a send to a postman with 16 requests waiting would fail instead of trying again
 no-retry-timeout | skills/rex-teams/scripts/postman.lua | "code=timeout", "code=not_found", | "code=not_found", | tests/postman.lua | a send to a busy postman would fail, though the postman may still deliver it
+budget-call-overruns | skills/rex-teams/scripts/postman.lua | timeout_ms = math.min(8, left) * 1000 | timeout_ms = 8000 | tests/postman.lua | a request's last call could wait 8 s past its 60 s budget (#70)
 retry-anything | skills/rex-teams/scripts/postman.lua | if not retry then error(last, 0) end | | tests/postman.lua | a request Rex refuses for good would be retried for 60 s
 refusal-ignored | skills/rex-teams/scripts/postman.lua | if result.refused then error(result.refused, 0) end | | tests/postman.lua | a refused message would print as queued
 lost-client-counts | skills/rex-teams/scripts/postman.lua | and (c.connection_state or "connected") == "connected" | | tests/postman.lua | a killed postman's lingering client would count, so no new postman starts and every send waits 60 s

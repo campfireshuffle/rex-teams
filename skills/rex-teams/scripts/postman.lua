@@ -397,7 +397,7 @@ local function start()
   end
 end
 
-M.budget = 60 -- seconds a request keeps trying
+M.budget = 60 -- seconds a request keeps trying, its Rex calls included
 
 -- Ask the postman to do ACTION with ARGS, and return its answer. With no
 -- postman, start one and wait for it. A request that may not have reached
@@ -405,12 +405,14 @@ M.budget = 60 -- seconds a request keeps trying
 -- once. Raises what the postman refused, or why it couldn't be asked.
 -- Only rex.call: a sender writes nothing, so it works in a sandbox.
 function M.request(action, args)
-  local waited, pause, failed = 0, 0.02, nil
+  local started, pause, failed = os.time(), 0.02, nil
   local last = "no postman answered"
-  while waited < M.budget do
+  while os.time() - started < M.budget do
     local client = M.client()
     if client then
-      local r, err = rex.call("client.perform", { client_id = client, action = action, args = args, timeout_ms = 8000 })
+      -- A call waits at most 8 s, and never past the budget.
+      local left = M.budget - (os.time() - started)
+      local r, err = rex.call("client.perform", { client_id = client, action = action, args = args, timeout_ms = math.min(8, left) * 1000 })
       if r then
         local result = r.result or {}
         if result.refused then error(result.refused, 0) end
@@ -427,9 +429,7 @@ function M.request(action, args)
       if failed then failed() else failed = start() end
       pause = 0.05
     end
-    local nap = pause * (0.5 + math.random() / 2)
-    rex.sleep(nap)
-    waited = waited + nap
+    rex.sleep(pause * (0.5 + math.random() / 2))
   end
   error(("the postman didn't answer within %ds, so nothing was done: %s"):format(M.budget, last), 0)
 end

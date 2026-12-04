@@ -223,6 +223,8 @@ rex = {
   sleep = function(seconds)
     S.sleeps = S.sleeps + 1
     S.slept = S.slept + seconds
+    S.t = S.t + seconds
+    S.now = math.floor(S.t)
     if S.on_sleep then S.on_sleep(S.sleeps) end
   end,
   stop = function(code) S.stopped = code end,
@@ -1357,6 +1359,25 @@ end)
 trial("a postman that never answers: the request gives up after its budget, and starts just one", function()
   fails("the postman didn't answer within 60s, so nothing was done", function() request({}) end)
   assert(S.slept >= P.budget and S.slept < P.budget + 1 and S.made == 1, "waited " .. S.slept .. " s, " .. S.made .. " blocks")
+end)
+trial("a request's budget counts the time its calls take, and no call waits past it (#70)", function()
+  postman("block:pm")
+  start()
+  local from, asked = S.t, {}
+  -- Each call waits out its whole timeout, then Rex says it timed out.
+  S.on_perform = function(args)
+    asked[#asked + 1] = { at = S.t, timeout_ms = args.timeout_ms }
+    S.t = S.t + args.timeout_ms / 1000
+    S.now = math.floor(S.t)
+    return nil, '"rex-teams postman" did not answer within 8s (status=504 code=timeout)'
+  end
+  fails("the postman didn't answer within 60s, so nothing was done", function() request({}) end)
+  -- Whole seconds can add 1 s, and the last backoff sleep up to 0.5 s.
+  assert(S.t - from <= P.budget + 1.5, ("gave up after %.1f s"):format(S.t - from))
+  for _, a in ipairs(asked) do
+    assert(a.timeout_ms <= 8000 and a.at + a.timeout_ms / 1000 <= from + P.budget + 1, ("a call at +%.1f s waits %d ms"):format(a.at - from, a.timeout_ms))
+  end
+  assert(#asked >= 7 and asked[1].timeout_ms == 8000, #asked .. " calls")
 end)
 trial("a postman that fails before it reports never takes the label: the send raises and queues nothing", function()
   receiver("block:to")
