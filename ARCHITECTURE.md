@@ -39,7 +39,7 @@ sequenceDiagram
 
 **The sender writes nothing,** so it works in a sandbox. `request` finds the connected client labelled `rex-teams postman`, or starts one. If that fails, it prints a `rex capture` command.
 
-**Retries.** It retries with the same ID and a backoff on 409 `client_unavailable`, a timeout, `not_found` and no client. The budget is 60 s of sleeps between tries, plus the time the Rex calls take (up to 8 s each). A refusal, such as a bad target or an empty message, stops at once. The postman keeps each ID's answer in memory for 10 minutes, so a retry is done once while the same postman is alive. If it dies between writing the file and answering, a retry can queue the message twice.
+**Retries.** It retries with the same ID and a backoff on 409 `client_unavailable`, a timeout, `not_found` and no client. It gives up 60 s after it started, counting the Rex calls as well as the sleeps between tries. Each call waits at most 8 s, and never past those 60 s. A refusal, such as a bad target or an empty message, stops at once. The postman keeps each ID's answer in memory for 10 minutes, so a retry is done once while the same postman is alive. If it dies between writing the file and answering, a retry can queue the message twice.
 
 **Passes.** A pass runs at once after each request, and at the soonest due time. Between passes the timer waits at most 2 s, counted from the end of the last pass. Each receiver's due messages go in posted order: `posted`, then `seq`.
 
