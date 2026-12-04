@@ -1372,7 +1372,8 @@ trial("a request's budget counts the time its calls take, and no call waits past
     return nil, '"rex-teams postman" did not answer within 8s (status=504 code=timeout)'
   end
   fails("the postman didn't answer within 60s, so nothing was done", function() request({}) end)
-  assert(S.t - from <= P.budget + 1, ("gave up after %.1f s"):format(S.t - from))
+  -- Whole seconds can add 1 s, and the last backoff sleep up to 0.5 s.
+  assert(S.t - from <= P.budget + 1.5, ("gave up after %.1f s"):format(S.t - from))
   for _, a in ipairs(asked) do
     assert(a.timeout_ms <= 8000 and a.at + a.timeout_ms / 1000 <= from + P.budget + 1, ("a call at +%.1f s waits %d ms"):format(a.at - from, a.timeout_ms))
   end
