@@ -199,13 +199,27 @@ trial("an unknown key, such as session=, is refused before anything is launched"
   assert(not ok and tostring(err) == 'unknown argument session=. usage: rex do <skill>/scripts/spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]', tostring(err))
   assert(not next(by), "a refused spawn called Rex")
 end)
-trial("an unknown split side prevents launch", function()
-  local ok, err, _, by = spawn(with({ split = "middle" }))
-  assert(not ok and tostring(err):find("split must be", 1, true), tostring(err))
-  assert(not next(by), "a refused spawn called Rex")
+-- The caller's own tab, as session.view gives it.
+local function home()
+  return { { window_id = "window:parent", label = "pm", layers = { { blocks = { { block_id = "block:parent", label = "shell" } } } } } }
+end
+-- rex do turns split=false and split=true into booleans.
+for _, side in ipairs({ "middle", false, true }) do
+  trial("split=" .. tostring(side) .. " is refused before anything is launched", function()
+    local ok, err, _, by = spawn(with({ split = side }), { windows = home() })
+    assert(not ok and tostring(err) == "split must be right, left, above, or below", tostring(err))
+    assert(not next(by), "a refused spawn called Rex")
+  end)
+end
+trial("split= is refused before launch when the caller's pane isn't in the session view", function()
+  -- The caller's tab is missing, as while it moves or is re-attached; another tab is there.
+  local windows = { { window_id = "window:eng", label = "eng", layers = { { blocks = { { block_id = "block:eng", label = "shell" } } } } } }
+  local ok, err, _, by = spawn(with({ split = "right" }), { windows = windows })
+  assert(not ok and tostring(err) == "your block block:parent isn't in session session:parent as Rex shows it right now, so spawn can't tell where to open the pane. Try again", tostring(err))
+  assert(not by["session.new_split"] and not by["session.new_window"], "a refused spawn launched the agent")
 end)
 trial("split=below opens a pane beside the parent, in the background, labelled as a subagent", function()
-  local _, by = spawned(with({ split = "below" }))
+  local _, by = spawned(with({ split = "below" }), { windows = home() })
   local s = by["session.new_split"]
   assert(s and not by["session.new_window"] and not by["session.move_window"])
   assert(s.anchor_id == "block:parent" and s.direction == "vertical" and s.side == "after" and s.focus == false)
