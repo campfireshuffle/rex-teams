@@ -24,8 +24,7 @@ local function spawn(args, opts)
   lib.worktree = function() return opts.worktree end
   rex.call = function(method, call)
     calls[#calls + 1] = { method = method, args = call }
-    if method == "session.attach" then return {} end
-    if method == "session.view" then return { windows = opts.windows or {} } end
+    if method == "session.attach" then return { client_id = "client:test", view = { windows = opts.windows or {} } } end
     if method == "block.method" then return { status = "ok", path = "/checkout" } end
     if method == "session.new_window" then return { window_id = "window:new", block_ids = { "block:new" } } end
     if method == "session.new_split" then return { block_ids = { "block:new" } } end
@@ -227,7 +226,7 @@ for _, case in ipairs({
     assert(by["session.new_split"].layout.label == "\226\128\139    ↳ docs", by["session.new_split"].layout.label)
   end)
 end
--- A tab whose layout splits the parent from NODE, as session.view gives it.
+-- A tab whose layout splits the parent from NODE, as session.attach's view gives it.
 local Z = "\226\128\139"
 local function beside(node, blocks, parent_label)
   table.insert(blocks, 1, { block_id = "block:parent", label = parent_label or "shell" })

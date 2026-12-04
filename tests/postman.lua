@@ -89,7 +89,7 @@ rex = {
   args = {}, json = json,
   call = function(method, args)
     -- As in Rex, a script acts on a session only once it has attached to it.
-    if method == "session.attach" then S.attached[args.session_id] = true return {} end
+    if method == "session.attach" then S.attached[args.session_id] = true end
     if args.session_id and not S.attached[args.session_id] then
       error("stream is not attached to session " .. args.session_id .. " (status=409 code=conflict)", 0)
     end
@@ -121,7 +121,7 @@ rex = {
       end
       return { blocks = blocks }
     end
-    if method == "session.view" then
+    if method == "session.attach" then
       -- Each block is a tab of its own, labelled with its name.
       local windows = {}
       for id, b in pairs(S.blocks) do
@@ -129,7 +129,7 @@ rex = {
           windows[#windows + 1] = { label = b.name or id, layers = { { blocks = { { block_id = id, label = "shell" } } } } }
         end
       end
-      return { windows = windows }
+      return { client_id = "client:test", view = { windows = windows } }
     end
     if method == "session.new_block" then
       S.new_block = args

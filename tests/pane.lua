@@ -18,7 +18,7 @@ local function server(name, blocks)
       if not b then return { results = { { status = "not_found" } } } end
       return { results = { { status = "resolved", target = { session_id = b.session, block_id = args.queries[1] } } } }
     end
-    if method == "session.attach" then attached[args.session_id] = true return {} end
+    if method == "session.attach" then attached[args.session_id] = true return { client_id = "client:test", view = {} } end
     if args.session_id and not attached[args.session_id] then
       error(method .. ": stream is not attached to " .. args.session_id .. " (status=409 code=conflict)", 0)
     end

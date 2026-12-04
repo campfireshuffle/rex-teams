@@ -28,12 +28,11 @@ rex = {
       end
       return { results = { { status = "not_found", reason = "" } } }
     end
-    if method == "session.attach" then return {} end
     if method == "server.status" then return { host_id = "id-here" } end
-    if method == "session.view" then
+    if method == "session.attach" then
       local w = {}
       for id, tab in pairs(tabs) do w[#w + 1] = { label = tab, layers = { { blocks = { { block_id = id, label = "shell" } } } } } end
-      return { windows = w }
+      return { client_id = "client:test", view = { windows = w } }
     end
     if method == "block.method" and args.method == "list_dir" then
       local entries = {}

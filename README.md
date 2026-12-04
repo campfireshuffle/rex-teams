@@ -22,7 +22,7 @@ npx skills add -g campfireshuffle/rex-teams
 ```
 
 Requirements:
-- Rex 0.1.0-preview.25 or later
+- Rex 1.0.0 or later
 - `sha256sum` (macOS 15+ or coreutils) on macOS and Linux.
 
 ### Optional 
@@ -69,4 +69,4 @@ Open agents in labeled tabs or panes, then talk to one:
 - A Windows sender can't send files yet, and a Windows postman doesn't clean up after closed panes.
 - The folder is always `~/.local/state/rex-teams`, even if you set `$XDG_STATE_HOME`. The postman Rex starts never sees your shell's variables, so it couldn't find messages queued anywhere else.
 - Short IDs that look like a number with an exponent (`77e564`) need `--args` ([#38](https://github.com/campfireshuffle/rex-teams/issues/38)).
-- Tested with Rex 0.1.0-preview.25, Claude Code 2.1.326, Codex CLI 0.172.0, Pi 1.6.0 and OpenCode 2.4.1.
+- Tested with Rex 1.0.1, Claude Code 2.1.326, Codex CLI 0.172.0, Pi 1.6.0 and OpenCode 2.4.1.
