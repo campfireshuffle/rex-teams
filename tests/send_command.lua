@@ -37,14 +37,17 @@ local function argv(command)
 end
 -- The keys send.lua takes, as it lists them.
 local send_keys = {}
-local send_usage = read("skills/rex-teams/scripts/send.lua"):match('lib%.args%("([^"]+)"%)')
+local send_usage = read("skills/rex-teams/scripts/send.lua"):match('lib%.args%("([^"]+)"')
 assert(send_usage, "send.lua doesn't give lib.args its usage")
 -- HOST, if given, must arrive as host=HOST before block=. send.lua must take
 -- every key the command passes.
 local function arrives(command, message, host)
   local words = argv(command)
   local args = {}
-  for i = 3, #words do args[assert(words[i]:match("^(%w+)="), words[i])] = true end
+  for i = 3, #words do
+    local key, value = words[i]:match("^(%w+)=(.*)")
+    args[assert(key, words[i])] = value
+  end
   rex = rex or {}
   rex.args = args
   lib.args(send_usage)

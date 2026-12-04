@@ -68,5 +68,5 @@ Open agents in labeled tabs or panes, then talk to one:
 - `spawn.lua` starts subagents only on your own host. You can message agents on other hosts and send them files, but not start them there yet ([#37](https://github.com/campfireshuffle/rex-teams/issues/37)).
 - A Windows sender can't send files yet, and a Windows postman doesn't clean up after closed panes.
 - The folder is always `~/.local/state/rex-teams`, even if you set `$XDG_STATE_HOME`. The postman Rex starts never sees your shell's variables, so it couldn't find messages queued anywhere else.
-- Short IDs that look like a number with an exponent (`77e564`) need `--args` ([#38](https://github.com/campfireshuffle/rex-teams/issues/38)).
+- `rex do` reads `key=value` by how the value looks, so a short ID like `77e564` or a message like `1.50` arrives as a number, and the scripts refuse it. Pass such values with `--args '{"block":"…","message":"…"}'`.
 - Tested with Rex 0.1.0-preview.25, Claude Code 2.1.326, Codex CLI 0.172.0, Pi 1.6.0 and OpenCode 2.4.1.

@@ -82,8 +82,8 @@ deadline-says-arrived | skills/rex-teams/scripts/postman.lua | return finish(msg
 deadline-hard-coded | skills/rex-teams/scripts/postman.lua | %g minutes after it was due: %s"):format(M.deadline / 60, | 10 minutes after it was due: %s"):format( | tests/postman.lua | the notice would name 10 minutes whatever the deadline is
 notice-multiline | skills/rex-teams/scripts/postman.lua | return (tostring(err):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) | return tostring(err) | tests/postman.lua | a notice quoting a Rex error that spans several lines would break the one-line rule for messages
 # every entry script: arguments (decision 011 item 3)
-args-ignored | skills/rex-teams/scripts/lib.lua | for key in pairs(rex.args) do | for key in pairs({}) do | tests/hosts.lua | a misspelt or unsupported argument would be quietly ignored
-send-takes-anything | skills/rex-teams/scripts/send.lua | lib.args("send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]") | rex.args | tests/hosts.lua | send.lua session= or a misspelt host= would send to the wrong place
+args-ignored | skills/rex-teams/scripts/lib.lua | for key, value in pairs(rex.args) do | for key, value in pairs({}) do | tests/hosts.lua | a misspelt or unsupported argument would be quietly ignored
+send-takes-anything | skills/rex-teams/scripts/send.lua | lib.args("send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]", { file = "paths" }) | rex.args | tests/hosts.lua | send.lua session= or a misspelt host= would send to the wrong place
 send-refuses-host | skills/rex-teams/scripts/send.lua | "send.lua [host=HOST] block= | "send.lua block= | tests/send_command.lua | the commands team.lua and the headers print would be refused
 alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | local a = lib.args("alarm.lua in= | local a = rex.args or lib.args("alarm.lua in= | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
 team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args("team.lua [host=HOST]") | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
@@ -139,7 +139,7 @@ depth-env-ignored | skills/rex-teams/scripts/spawn.lua | local allowed = os.gete
 report-no-close | skills/rex-teams/scripts/spawn.lua | checks out: rex block close -s " .. session .. " ") | checks out: ") | tests/spawn.lua | the parent would get a report with no command to close the child's tab
 report-block-literal | skills/rex-teams/scripts/spawn.lua | .. '"$REX_BLOCK"'\nlocal checkout | .. "'$REX_BLOCK'"\nlocal checkout | tests/spawn.lua | the close command would name $REX_BLOCK literally instead of the child's block
 kickoff-no-report-md | skills/rex-teams/scripts/spawn.lua | local report = lib.dir .. "report.md" | local report = lib.dir .. "prompt.md" | tests/spawn.lua | the child would read a file that doesn't exist for how to report
-kickoff-no-task | skills/rex-teams/scripts/spawn.lua | local task = lib.locate(session, me, { tostring(a.task) })[1] | local task = tostring(a.task) | tests/spawn.lua | a relative task path would be read from the child's cwd, not the parent's
+kickoff-no-task | skills/rex-teams/scripts/spawn.lua | local task = lib.locate(session, me, { a.task })[1] | local task = a.task | tests/spawn.lua | a relative task path would be read from the child's cwd, not the parent's
 
 # decision 014 items 6-9: one name rule, one reply command, files to the inbox, one output pattern (bakeoff round 2, b2-address)
 name-no-tabs | skills/rex-teams/scripts/lib.lua | kinds = { "block", "window" } | kinds = { "block" } | tests/hosts.lua | a one-pane tab's label, the name team.lua shows, would be "not found" (R7)
@@ -150,7 +150,7 @@ host-id-unknown | skills/rex-teams/scripts/lib.lua | if h.host.host_id == host t
 host-own-id-remote | skills/rex-teams/scripts/lib.lua | if host == lib.host_id() then return end | | tests/hosts.lua | a reply to a sender on your own host, named by its ID, would be refused (R8)
 host-id-as-label | skills/rex-teams/scripts/lib.lua | error("this Rex has no host with ID " .. host .. ". Add it with rex hosts add, then try again", 0) | return host | tests/hosts.lua | an unknown host ID would get Rex's "no host named" instead of saying how to add the host (R8)
 header-no-host | skills/rex-teams/scripts/postman.lua | lib.send_command(from_block, "<reply>", lib.host_id()) | lib.send_command(from_block, "<reply>") | tests/hosts.lua | a reply from another host would go to a block on its own host, which isn't there (R8)
-team-host-label-only | skills/rex-teams/scripts/team.lua | local host = lib.host(a.host and tostring(a.host)) | local host = a.host and tostring(a.host) | tests/hosts.lua | team.lua host= would refuse the host ID that every header names (R8)
+team-host-label-only | skills/rex-teams/scripts/team.lua | local host = lib.host(a.host) | local host = a.host | tests/hosts.lua | team.lua host= would refuse the host ID that every header names (R8)
 script-absolute | skills/rex-teams/scripts/lib.lua | if home and path:sub(1, #home + 1) == home .. "/" then | if false then | tests/send_command.lua | a reply command would name the sender's home folder, which isn't there on the receiver's host (R8)
 local-files-not-copied | skills/rex-teams/scripts/postman.lua | if not host then return copy(files, inbox) end | if not host then return end | tests/files.lua | a message on this host would name inbox files that were never copied (R9)
 local-files-not-queued | skills/rex-teams/scripts/postman.lua | files = #paths > 0 and paths or nil, | files = host and #paths > 0 and paths or nil, | tests/files.lua | the postman wouldn't copy files on this host, so the inbox paths in the message lead nowhere (R9)
@@ -189,3 +189,8 @@ stack-wrong-axis | skills/rex-teams/scripts/spawn.lua | axis = across == "horizo
 stack-cousins | skills/rex-teams/scripts/spawn.lua | <= parent_level then others | < parent_level then others | tests/spawn.lua | a pane subagent's child would join its sibling's stack, not sit beside it (#44 review)
 stack-drops-axis | skills/rex-teams/scripts/spawn.lua | local found, dir = half(s.before)\n  if found then return found, dir end\n  return half(s.after) | return half(s.before) or half(s.after) | tests/spawn.lua | in a nested layout, the parent's split direction would be lost and the stack grow on the wrong axis
 stack-orphans-unshared | skills/rex-teams/scripts/spawn.lua | local labels, branches, top, others = {}, 0, math.huge, 0 | local labels, branches, top, others = {}, 0, parent_level + 1, 0 | tests/spawn.lua | after a child closed and left its own children, the next would get ratio 0 and only Rex's default half, not an equal share (#44 review)
+
+# lib.lua: arguments rex do retyped (#55, #60)
+retyped-taken | skills/rex-teams/scripts/lib.lua | local ok = type(value) == "string" | local ok = true | tests/args.lua | a message like 1.50 would arrive as 1.5, and a short ID like 77e564 as inf
+file-list-unchecked | skills/rex-teams/scripts/lib.lua | ok = ok and type(k) == "number" and type(v) == "string" | ok = ok | tests/args.lua | file='{"a":1}' would send the message without its files
+alarm-numbers-refused | skills/rex-teams/scripts/alarm.lua | { ["in"] = "number", every = "number", list = "boolean" } | {} | tests/args.lua | in=60 would be refused as a retyped string

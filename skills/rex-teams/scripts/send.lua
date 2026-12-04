@@ -16,8 +16,8 @@
 local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 local postman = dofile(dir .. "postman.lua")
-local a = lib.args("send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]")
+local a = lib.args("send.lua [host=HOST] block=BLOCK message='MESSAGE' [file=PATH]", { file = "paths" })
 lib.need(a.message ~= nil and a.block ~= nil, lib.usage)
-local r = postman.request("rex_teams.post", { id = lib.id(), from = lib.block(), to = tostring(a.block), host = a.host and tostring(a.host),
-  text = tostring(a.message), files = a.file })
+local r = postman.request("rex_teams.post", { id = lib.id(), from = lib.block(), to = a.block, host = a.host,
+  text = a.message, files = a.file })
 print("queued for " .. r.name .. ": " .. r.id .. "; you'll hear back only if it can't be delivered")

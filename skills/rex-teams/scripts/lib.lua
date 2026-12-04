@@ -12,12 +12,31 @@ end
 -- The script's arguments. USAGE is its one usage line, as
 -- "send.lua [host=HOST] block=BLOCK ..."; the keys in it are the ones the
 -- script takes. Any other key is refused, so a misspelt or unsupported one
--- isn't quietly ignored.
-function lib.args(usage)
+-- isn't quietly ignored. Every value must be a string, except for the keys
+-- in KINDS, which the script checks itself, and "paths" keys, which also
+-- take a list of strings. rex do types key=value by how the value looks:
+-- 77e564 arrives as the number inf, 1.50 as 1.5, false as a boolean and
+-- {"a":1} as a table. Turning that back into text can't recover what was
+-- typed, so a value that isn't a string is refused.
+function lib.args(usage, kinds)
   lib.usage = "usage: rex do <skill>/scripts/" .. usage
-  for key in pairs(rex.args) do
+  kinds = kinds or {}
+  for key, value in pairs(rex.args) do
+    key = tostring(key)
     -- Rex's Lua has no %f, so the key follows a non-word character.
-    lib.need((" " .. usage):find("[^%w]" .. tostring(key):gsub("%p", "%%%0") .. "="), "unknown argument " .. tostring(key) .. "=. " .. lib.usage)
+    lib.need((" " .. usage):find("[^%w]" .. key:gsub("%p", "%%%0") .. "="), "unknown argument " .. key .. "=. " .. lib.usage)
+    local kind = kinds[key]
+    local ok = type(value) == "string"
+    if kind == "paths" and type(value) == "table" then
+      ok = #value > 0
+      for k, v in pairs(value) do
+        ok = ok and type(k) == "number" and type(v) == "string"
+      end
+    end
+    lib.need(ok or (kind and kind ~= "paths"), key .. "= arrived as a " .. type(value)
+      .. (type(value) == "table" and "" or " (" .. tostring(value) .. ")")
+      .. ", because rex do reads a value that looks like a number, true, false or JSON as one. "
+      .. "Pass every argument with --args instead, as in --args '{\"" .. key .. "\":\"...\"}'")
   end
   return rex.args
 end

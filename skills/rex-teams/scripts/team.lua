@@ -11,7 +11,7 @@ local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 
 local a = lib.args("team.lua [host=HOST]")
-local host = lib.host(a.host and tostring(a.host))
+local host = lib.host(a.host)
 local mine, me = lib.me()
 
 -- What BLOCK's program last reported: blocked if any of its records is,
