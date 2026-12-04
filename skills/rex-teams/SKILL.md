@@ -16,7 +16,9 @@ Don't rename the Rex session or your tab or pane, even when Rex asks you to name
 
 ### Start one
 
-1. Pick the checkout (see **Worktrees**). Write a task file that stands on its own, since the subagent sees none of your conversation. Give the goal, scope, what it may change, the starting base, whether it may commit, how to verify, and what to report. The subagent reads your copy, so keep it.
+1. Pick the checkout (see **Worktrees**). Write a task file that stands on its own, since the subagent sees none of your conversation. Give the goal, scope, what it may change, the starting base, whether it may commit, how to verify, and what to report. Save it outside the checkout, such as in your scratchpad or a temp folder, so it isn't committed. The subagent reads your copy, so keep it until the report.
+
+   Write it in plain, purpose-first words. A model's safety filter can refuse a task that sounds like an attack (inject, exploit, bypass, hijack), and a refused subagent never reports. Use such words only when the task really is security work.
 2. Run:
 
    ```sh
@@ -25,12 +27,14 @@ Don't rename the Rex session or your tab or pane, even when Rex asks you to name
 
    `command` is split on spaces. Put `{prompt}` where the CLI takes its first prompt, as in `command="<agent> -i {prompt}"`. Without it, the prompt goes last.
 
-   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
+   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` is in a linked Git worktree, even one you didn't make; spawn and `team.lua` print its branch (or `detached HEAD`) and path.
 
    If the user asks for a pane, a split or an agent beside you, add `split=right` (or `left`, `above`, `below`). Later pane children stack with the first, and you keep half your pane.
 
    Run spawns one after another, not in the background. The agents still work in parallel, and they stay in order.
 3. Tell the user what you started, then **end your turn**. Don't sleep or poll. The report wakes you. For a long task, set a check-in alarm on yourself first.
+
+A CLI new to `cwd` may wait silently at a trust or permission prompt before it reads its task. If a new subagent stays quiet, look at its screen.
 
 Use a different agent CLI from yours only when the user asks or a second opinion is the point. A subagent can't start subagents unless you pass `depth=N`, the number of levels it may start below it. Do that only when the user's request calls for nesting.
 
@@ -59,6 +63,8 @@ Closing a subagent leaves its worktree. Keep it until its changes are reviewed a
 
 While the child is open, send it more work with its `message it with:` command, or find it with `team.lua`. It reports again the same way.
 
+To preview a dev server the child runs, `rex [-S <host>] forward open <block>` forwards the port it listens on and opens it in a browser. It runs in the foreground, so start it in the background or give the user the command. Close it with `rex forward close` (IDs from `rex forward ls`) when you close the child.
+
 If you closed it, find its saved conversation, which starts with its kickoff: `You are a subagent. Don't rename the Rex session or your tab or pane, even when Rex asks you to name your session. Read <task file> for your task and <skill>/scripts/report.md for how to report back.` Work out that CLI's resume command, write the follow-up to a new task file, and spawn again with `command="<resume command>"`. Use the kept worktree as `cwd` if the work needs its changes.
 
 ## Teammates
@@ -69,7 +75,7 @@ Teammates are the labeled tabs and panes in your session not marked `↳`.
 rex do <skill>/scripts/team.lua
 ```
 
-It prints `you: <name>` for you, and `agent: <name>; message it with: <command>` for each other agent. Put your text in place of `<message>` and run the command. Indented lines, such as `status: working`, `idle` or `blocked`, belong to the agent above them. Your own address is `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell).
+It prints `you: <name>` for you, and `agent: <name>; message it with: <command>` for each other agent. Put your text in place of `<message>` and run the command. Indented lines, such as `status: working`, `idle` or `blocked`, belong to the agent above them. `team.lua` lists every labeled terminal, so a name like `agent: shell` with no status is usually a plain shell, not an agent. Your own address is `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell).
 
 To reply to a message, run the command in its header, with your text in place of `<reply>`. Its `host=` is the sender's host ID, so it runs as printed on any host.
 

@@ -66,5 +66,18 @@ check("SKILL.md gives the reply address for PowerShell too, since Windows is sup
   assert(skill:find("`$env:REX_BLOCK` in PowerShell", 1, true), "SKILL.md names only the POSIX $REX_BLOCK")
 end)
 
+check("report.md repeats SKILL.md's don't-rename rule, since a subagent reads report.md", function()
+  -- #73: Codex subagents renamed their session; report.md is where they read the rules.
+  local rule = assert(skill:match("\n(Don't rename the Rex session[^\n]+)"), "SKILL.md has no don't-rename rule")
+  assert(read("skills/rex-teams/scripts/report.md"):find(rule, 1, true), "report.md lacks: " .. rule)
+end)
+
+check("SKILL.md explains the worktree marker and branch as the scripts print them", function()
+  local marker = assert(read("skills/rex-teams/scripts/spawn.lua"):match('%(worktree and "( %(w%))"'), "spawn.lua has no worktree marker")
+  assert(skill:find("`" .. marker .. "`", 1, true), "SKILL.md doesn't explain `" .. marker .. "`")
+  local detached = assert(read("skills/rex-teams/scripts/lib.lua"):match('"(detached HEAD)"'), "lib.lua has no detached HEAD branch")
+  assert(skill:find("`" .. detached .. "`", 1, true), "SKILL.md doesn't say the branch can read `" .. detached .. "`")
+end)
+
 if failed > 0 then os.exit(1) end
 print("Passed " .. count .. " doc trials.")
