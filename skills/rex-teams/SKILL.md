@@ -25,7 +25,7 @@ Don't rename the Rex session or your tab or pane, even when Rex asks you to name
 
    `command` is split on spaces. Put `{prompt}` where the CLI takes its first prompt, as in `command="<agent> -i {prompt}"`. Without it, the prompt goes last.
 
-   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path.
+   Spawn opens a background tab labeled `↳ <name>` after yours and prints `started subagent: <name>; message it with: <command>`. It writes no files, so it works in a sandbox. ` (w)` on the label means `cwd` was in a linked Git worktree; spawn and `team.lua` print its branch and path. Spawn prints its `message it with:` line last.
 
    If the user asks for a pane, a split or an agent beside you, add `split=right` (or `left`, `above`, `below`). Later pane children stack with the first, and you keep half your pane.
 

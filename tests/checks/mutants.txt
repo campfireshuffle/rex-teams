@@ -88,6 +88,8 @@ send-refuses-host | skills/rex-teams/scripts/send.lua | "send.lua [host=HOST] bl
 alarm-takes-anything | skills/rex-teams/scripts/alarm.lua | local a = lib.args("alarm.lua in= | local a = rex.args or lib.args("alarm.lua in= | tests/alarm.lua | alarm.lua host= or session= would set an alarm somewhere else than asked
 team-takes-anything | skills/rex-teams/scripts/team.lua | lib.args("team.lua [host=HOST]") | rex.args | tests/hosts.lua | team.lua session= would list a session other than the one asked for
 spawn-takes-anything | skills/rex-teams/scripts/spawn.lua | local a = lib.args('spawn.lua name= | local a = rex.args or lib.args('spawn.lua name= | tests/spawn.lua | a misspelt spawn argument would be ignored and the subagent started anyway
+message-command-first | skills/rex-teams/scripts/spawn.lua | end\nprint("started subagent: " | end\nlocal _ = ("started subagent: " | tests/spawn.lua | (sets up the next line)
+message-command-first | skills/rex-teams/scripts/spawn.lua | if worktree then\n  print("branch: " | print("started subagent: " .. tostring(a.name) .. "; message it with: " .. lib.send_command(block, "<message>"))\nif worktree then\n  print("branch: " | tests/spawn.lua | a parent that keeps only the last line of spawn's output would lose the message command
 skill-no-powershell | skills/rex-teams/SKILL.md | `$REX_BLOCK` (`$env:REX_BLOCK` in PowerShell) | `$REX_BLOCK` | tests/docs.lua | a Windows agent would read $REX_BLOCK, which PowerShell doesn't expand, and have no reply address (decision 011 item 4)
 
 # decision 012: one root, one collector (loop 2 round 8)
