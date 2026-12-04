@@ -16,8 +16,9 @@ local sides = {
   right = { "horizontal", "after" }, left = { "horizontal", "before" },
   below = { "vertical", "after" }, above = { "vertical", "before" },
 }
-local split = a.split and sides[tostring(a.split)]
-lib.need(not a.split or split, "split must be right, left, above, or below")
+-- rex do turns split=false into a boolean, so only a missing split means a tab.
+local split = sides[tostring(a.split)]
+lib.need(a.split == nil or split, "split must be right, left, above, or below")
 local depth = a.depth or 0
 -- A subagent's limit came on its command line as REX_TEAMS_DEPTH, since
 -- spawn.lua writes nothing (decision 014). Agents the user starts have
@@ -77,6 +78,9 @@ for i, tab in ipairs(windows) do
     if b.block_id == me then parent, parent_level = i, level(lib.label(tab, b)) end
   end
 end
+-- A pane's label and place come from the caller's own pane, so without it
+-- a nested child would open as a top-level one, outside its parent's stack.
+lib.need(not split or parent, "your block " .. me .. " isn't in session " .. session .. " as Rex shows it right now, so spawn can't tell where to open the pane. Try again")
 local label = indent_marker .. ("    "):rep(parent_level) .. "↳ " .. a.name .. (worktree and " (w)" or "")
 
 -- Pane children stack in one column beside the parent (a row for above
