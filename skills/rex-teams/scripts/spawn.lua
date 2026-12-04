@@ -148,8 +148,10 @@ if not split then
   end
 end
 
-print("started subagent: " .. tostring(a.name) .. "; message it with: " .. lib.send_command(block, "<message>"))
+-- The message command goes last: a parent that keeps only the last line
+-- still knows how to reach the subagent.
 if worktree then
   print("branch: " .. worktree.branch)
   print("worktree: " .. worktree.path)
 end
+print("started subagent: " .. tostring(a.name) .. "; message it with: " .. lib.send_command(block, "<message>"))
