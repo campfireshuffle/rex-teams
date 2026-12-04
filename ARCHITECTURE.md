@@ -161,4 +161,4 @@ If Rex grows a better API, this table says what to swap.
 | postman home | `session.list`, `session.create`, `session.new_block` (detached) | a Rex background service |
 | cross-host | `rex.server(label)` | the same |
 | listing the outbox | `block.method list_dir` | the same |
-| addresses | `target.resolve`, `session.view` | the same |
+| addresses | `target.resolve`, and the view `session.attach` returns | the same |

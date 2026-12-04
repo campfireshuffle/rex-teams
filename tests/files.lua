@@ -54,12 +54,11 @@ local function server(name, blocks, list_dir)
   local s = {}
   function s.call(method, args)
     calls[#calls + 1] = name .. " " .. method
-    if method == "session.attach" then return {} end
     if method == "server.status" then return { host_id = "id-" .. name } end
-    if method == "session.view" then
+    if method == "session.attach" then
       local list = {}
       for _, b in ipairs(blocks) do list[#list + 1] = { block_id = b.id, label = "shell" } end
-      return { windows = { { label = blocks[1].label, layers = { { blocks = list } } } } }
+      return { client_id = "client:test", view = { windows = { { label = blocks[1].label, layers = { { blocks = list } } } } } }
     end
     if method == "target.resolve" then
       for _, b in ipairs(blocks) do

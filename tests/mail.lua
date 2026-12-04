@@ -28,14 +28,13 @@ local function server(name)
       end
       return { results = { { status = "not_found", reason = "" } } }
     end
-    if method == "session.attach" then return {} end
     if method == "server.status" then return { host_id = "id-mac" } end
-    if method == "session.view" then
+    if method == "session.attach" then
       local out = {}
       for id, b in pairs(blocks) do
         if b.session == args.session_id then out[#out + 1] = { label = b.tab, layers = { { blocks = { { block_id = id, label = "shell" } } } } } end
       end
-      return { windows = out }
+      return { client_id = "client:test", view = { windows = out } }
     end
     if method == "block.method" and args.method == "list_dir" and name == "ws" then
       -- The receiver's root, as its terminal reads ~.

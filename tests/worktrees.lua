@@ -112,8 +112,7 @@ local marker = "\226\128\139"
 local windows, processes, statuses, created, moves = {}, {}, {}, {}, {}
 rex.layout = { block = function(value) return value end }
 rex.call = function(method, args)
-  if method == "session.attach" then return {} end
-  if method == "session.view" then return { windows = windows } end
+  if method == "session.attach" then return { client_id = "client:test", view = { windows = windows } } end
   if method == "block.method" then
     if args.method == "list_dir" then return { status = "ok", path = args.args.path } end
     if args.method == "process" then return processes[args.block_id] end

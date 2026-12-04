@@ -16,7 +16,6 @@ local function server(name, host_id, sessions)
   local s = { name = name, host_id = host_id, sessions = sessions, status = {}, hosts = {} }
   function s.call(method, args)
     calls[#calls + 1] = name .. " " .. method
-    if method == "session.attach" then return {} end
     -- Like Rex, list_dir always answers with entries: here, an empty outbox.
     if method == "block.method" and args.method == "program_status" then return { records = s.status[args.block_id] or {} } end
     if method == "block.method" then return args.method == "list_dir" and { status = "ok", entries = {} } or {} end
@@ -27,7 +26,7 @@ local function server(name, host_id, sessions)
       table.sort(out, function(a, b) return a.session_id < b.session_id end)
       return { sessions = out }
     end
-    if method == "session.view" then
+    if method == "session.attach" then
       local windows = {}
       for i, tab in ipairs(s.sessions[args.session_id].tabs) do
         local blocks = {}
@@ -35,7 +34,7 @@ local function server(name, host_id, sessions)
         windows[i] = { window_id = args.session_id .. "/" .. i, label = tab.label, layers = { { blocks = blocks } } }
       end
       -- Rex leaves windows out of a session with none.
-      return { windows = #windows > 0 and windows or nil }
+      return { client_id = "client:test", view = { windows = #windows > 0 and windows or nil } }
     end
     if method == "target.resolve" then
       local q, found = args.queries[1], {}

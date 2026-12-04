@@ -8,15 +8,14 @@ local real_getenv = os.getenv
 os.getenv = function(k) if env[k] ~= nil then return env[k] or nil end return real_getenv(k) end
 rex = { call = function(method, args)
   calls = calls + 1
-  if method == "session.attach" then return {} end
-  if method == "session.view" then
-    return { windows = {
+  if method == "session.attach" then
+    return { client_id = "client:test", view = { windows = {
       { label = "Solo", layers = { { blocks = { { block_id = "block:solo", label = "shell" } } } } },
       -- A pane pulled out into its own tab: Rex gives the tab a default label.
       { label = "Window 89abcdef", layers = { { blocks = { { block_id = "block:out", label = "\226\128\139↳ docs" } } } } },
       { label = "Split", layers = { { blocks = { { block_id = "block:left", label = "Left" } } },
         { blocks = { { block_id = "block:right", label = "shell" } } } } },
-    } }
+    } } }
   end
   assert(method == "target.resolve" and args.kinds[1] == "block")
   if args.queries[1] == "block:mine" then
@@ -58,5 +57,10 @@ trial("lib.name: a block's own label wherever it lives, else its tab's, else the
   for block, name in pairs(want) do
     assert(lib.name("session:now", block) == name, block .. " is " .. tostring(lib.name("session:now", block)))
   end
+end)
+trial("lib.tabs reads the view session.attach returns, with no second request (#28)", function()
+  local tabs = lib.tabs("session:now")
+  assert(calls == 1, "lib.tabs made " .. calls .. " calls")
+  assert(#tabs == 3 and tabs[3].label == "Split" and #tabs[3].blocks == 2, "wrong tabs")
 end)
 print("Passed " .. n .. " session lookup trials.")

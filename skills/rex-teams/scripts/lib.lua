@@ -84,12 +84,11 @@ function lib.host(host)
 end
 
 -- The tabs of SESSION on HOST, attached, in order, each with its panes'
--- blocks and its layers, as session.view gives them. Rex leaves windows out
--- of a session with none, such as the postman's.
+-- blocks and its layers, from the view session.attach returns. Rex leaves
+-- windows out of a session with none, such as the postman's.
 function lib.tabs(session, host)
-  lib.attach(session, host)
   local tabs = {}
-  for _, window in ipairs(lib.call("session.view", { session_id = session }, host).windows or {}) do
+  for _, window in ipairs(lib.attach(session, host).windows or {}) do
     local blocks = {}
     for _, layer in ipairs(window.layers) do
       for _, block in ipairs(layer.blocks) do blocks[#blocks + 1] = block end
@@ -176,9 +175,10 @@ function lib.me()
   return lib.target(nil, lib.block())
 end
 
--- A script must attach to a session before it can act on it.
+-- A script must attach to a session before it can act on it. Returns the
+-- session's view, as attaching reads it.
 function lib.attach(session, host)
-  lib.call("session.attach", { session_id = session }, host)
+  return lib.call("session.attach", { session_id = session }, host).view
 end
 
 -- The name of BLOCK in TAB: its own label, wherever it lives, so a pane
