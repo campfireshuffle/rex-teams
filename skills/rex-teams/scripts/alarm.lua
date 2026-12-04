@@ -16,7 +16,7 @@ local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])")
 local lib = dofile(dir .. "lib.lua")
 local postman = dofile(dir .. "postman.lua")
 local mail = postman.mail
-local a = lib.args("alarm.lua in=SECONDS|every=SECONDS message='MESSAGE' [block=BLOCK] | list=true | cancel=ID")
+local a = lib.args("alarm.lua in=SECONDS|every=SECONDS message='MESSAGE' [block=BLOCK] | list=true | cancel=ID", { ["in"] = "number", every = "number", list = "boolean" })
 local need = lib.need
 
 if a.list then
@@ -32,8 +32,8 @@ end
 
 if a.cancel then
   local _, me = lib.me()
-  postman.request("rex_teams.cancel", { id = tostring(a.cancel), from = me })
-  print("cancelled: " .. tostring(a.cancel))
+  postman.request("rex_teams.cancel", { id = a.cancel, from = me })
+  print("cancelled: " .. a.cancel)
   return
 end
 
@@ -44,8 +44,8 @@ need(type(seconds) == "number" and seconds > 0, (a.every and "every" or "in") ..
 need(not a.every or a.every >= 10, "every= must be at least 10 seconds")
 need(a.message ~= nil, lib.usage)
 local _, me = lib.me()
-local r = postman.request("rex_teams.post", { id = lib.id(), from = me, to = a.block and tostring(a.block) or me,
-  text = tostring(a.message), at = a["in"] and lib.from_now(a["in"]), every = a.every })
+local r = postman.request("rex_teams.post", { id = lib.id(), from = me, to = a.block or me,
+  text = a.message, at = a["in"] and lib.from_now(a["in"]), every = a.every })
 -- Nobody hears that an alarm to yourself can't be delivered.
 local contract = r.block == me and "it arrives here" or "you'll hear back only if it can't be delivered"
 print("alarm set for " .. r.name .. ": " .. r.id .. "; " .. contract .. ". Cancel it with: alarm.lua cancel=" .. r.id)

@@ -189,3 +189,8 @@ stack-wrong-axis | skills/rex-teams/scripts/spawn.lua | axis = across == "horizo
 stack-cousins | skills/rex-teams/scripts/spawn.lua | <= parent_level then others | < parent_level then others | tests/spawn.lua | a pane subagent's child would join its sibling's stack, not sit beside it (#44 review)
 stack-drops-axis | skills/rex-teams/scripts/spawn.lua | local found, dir = half(s.before)\n  if found then return found, dir end\n  return half(s.after) | return half(s.before) or half(s.after) | tests/spawn.lua | in a nested layout, the parent's split direction would be lost and the stack grow on the wrong axis
 stack-orphans-unshared | skills/rex-teams/scripts/spawn.lua | local labels, branches, top, others = {}, 0, math.huge, 0 | local labels, branches, top, others = {}, 0, parent_level + 1, 0 | tests/spawn.lua | after a child closed and left its own children, the next would get ratio 0 and only Rex's default half, not an equal share (#44 review)
+
+# lib.lua: arguments rex do retyped (#55, #60)
+retyped-taken | skills/rex-teams/scripts/lib.lua | local ok = type(value) == "string" | local ok = true | tests/args.lua | a message like 1.50 would arrive as 1.5, and a short ID like 77e564 as inf
+file-list-unchecked | skills/rex-teams/scripts/lib.lua | ok = ok and type(k) == "number" and type(v) == "string" | ok = ok | tests/args.lua | file='{"a":1}' would send the message without its files
+alarm-numbers-refused | skills/rex-teams/scripts/alarm.lua | { ["in"] = "number", every = "number", list = "boolean" } | {} | tests/args.lua | in=60 would be refused as a retyped string

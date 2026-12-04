@@ -78,7 +78,7 @@ A notice quotes the message's text and goes out at once. Notices, and messages t
 
 | File | Job |
 |---|---|
-| `send.lua` | A `rex_teams.post` request for one message. Every script prints `<what happened>: <id or name>[; next step]`, and gives `lib.args` its one usage line. |
+| `send.lua` | A `rex_teams.post` request for one message. Every script prints `<what happened>: <id or name>[; next step]`, and gives `lib.args` its one usage line and the keys that take something other than text; `lib.args` refuses any other value `rex do` typed as a number, boolean or table. |
 | `alarm.lua` | The same request with `at` or `every`. `cancel=ID` sends `rex_teams.cancel`. `list=true` reads the outbox and lists your alarms. |
 | `team.lua` | Lists agents with ready `send.lua` commands, each one's status (working, idle or blocked) if its CLI reports it with OSC 7501, and, on this host, the branch and worktree of an agent in a linked worktree. |
 | `spawn.lua` | Starts a subagent. Its report is a `send.lua` command, so it's an ordinary message. |

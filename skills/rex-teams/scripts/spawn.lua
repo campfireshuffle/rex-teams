@@ -10,13 +10,13 @@
 -- that side of the caller instead of a tab. It writes nothing, so it works
 -- in a sandbox.
 local lib = dofile(debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[/\\])") .. "lib.lua")
-local a = lib.args('spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]')
+local a = lib.args('spawn.lua name=NAME cwd=DIR task=FILE command="AGENT [ARGS...]" [depth=N] [split=SIDE]', { depth = "number" })
 lib.need(a.name and a.cwd and a.task and a.command, lib.usage)
 local sides = {
   right = { "horizontal", "after" }, left = { "horizontal", "before" },
   below = { "vertical", "after" }, above = { "vertical", "before" },
 }
-local split = a.split and sides[tostring(a.split)]
+local split = a.split and sides[a.split]
 lib.need(not a.split or split, "split must be right, left, above, or below")
 local depth = a.depth or 0
 -- A subagent's limit came on its command line as REX_TEAMS_DEPTH, since
@@ -32,10 +32,10 @@ end
 local session, me = lib.me()
 
 -- Resolve cwd and task the way a program in this terminal would, so . and ~ work.
-local dir = lib.call("block.method", { session_id = session, block_id = me, method = "list_dir", args = { path = tostring(a.cwd), limit = 1 } })
-assert(dir.status == "ok", "cwd " .. tostring(a.cwd) .. " isn't a folder")
+local dir = lib.call("block.method", { session_id = session, block_id = me, method = "list_dir", args = { path = a.cwd, limit = 1 } })
+assert(dir.status == "ok", "cwd " .. a.cwd .. " isn't a folder")
 local worktree = lib.worktree(dir.path)
-local task = lib.locate(session, me, { tostring(a.task) })[1]
+local task = lib.locate(session, me, { a.task })[1]
 local report = lib.dir .. "report.md"
 
 -- The child reads the parent's task file and the skill's report.md; what's
@@ -46,7 +46,7 @@ local nesting = depth > 0
   or "Do this task yourself. You can't start subagents."
 -- The close command is the parent's, so the report marks it as such: a
 -- child reads an unmarked step in its kickoff as its own.
-local notify = lib.send_command(me, tostring(a.name) .. " STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s " .. session .. " ")
+local notify = lib.send_command(me, a.name .. " STATUS: SUMMARY. For my parent, if this is completed and checks out: rex block close -s " .. session .. " ")
   .. '"$REX_BLOCK"'
 local checkout = ""
 if worktree then
@@ -58,7 +58,7 @@ local kickoff = "You are a subagent. Don't rename the Rex session or your tab or
 kickoff = kickoff .. " Work in " .. dir.path .. "." .. checkout .. " " .. nesting .. " Report with: " .. notify
 
 local argv, placed = { "env", "REX_TEAMS_DEPTH=" .. depth }, false
-for word in tostring(a.command):gmatch("%S+") do
+for word in a.command:gmatch("%S+") do
   if word == "{prompt}" then word, placed = kickoff, true end
   argv[#argv + 1] = word
 end
@@ -148,7 +148,7 @@ if not split then
   end
 end
 
-print("started subagent: " .. tostring(a.name) .. "; message it with: " .. lib.send_command(block, "<message>"))
+print("started subagent: " .. a.name .. "; message it with: " .. lib.send_command(block, "<message>"))
 if worktree then
   print("branch: " .. worktree.branch)
   print("worktree: " .. worktree.path)
