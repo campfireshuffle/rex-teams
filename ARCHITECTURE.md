@@ -155,7 +155,7 @@ If Rex grows a better API, this table says what to swap.
 | postman timer | `rex.after` and its handle's `cancel` | the same |
 | requests | `client.list`, `client.perform`, `rex.on("client_perform_requested")`, `client.reply`, `client.set_label` | the same |
 | the cleanup | `session.list`, `session.list_blocks`, `block.method process` and `block.close` for old blocks; `target.resolve` for live blocks; `find -mmin` for ages | a Rex call that lists a folder with ages |
-| `team.lua` status | `block.method program_status` (OSC 7501) | the same |
+| `team.lua` status | `block.method program_status` (OSC 7501); `block.method process` for an exited program | the same |
 | postman restart | OSC 7577 report, and the trust rule over the scripts folder that README.md quotes | the same |
 | postman singleton | a mkdir lock in the starting postman; the client label for liveness | a Rex singleton or named service |
 | postman home | `session.list`, `session.create`, `session.new_block` (detached) | a Rex background service |
