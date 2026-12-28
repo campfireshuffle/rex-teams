@@ -13,12 +13,13 @@ local servers, calls, pasted, events, printed, me
 -- target.resolve finds blocks by ID, by their last 6+ characters or by
 -- label, and tabs by label, in every session, as Rex does.
 local function server(name, host_id, sessions)
-  local s = { name = name, host_id = host_id, sessions = sessions, status = {}, hosts = {} }
+  local s = { name = name, host_id = host_id, sessions = sessions, status = {}, exited = {}, hosts = {} }
   function s.call(method, args)
     calls[#calls + 1] = name .. " " .. method
     if method == "session.attach" then return {} end
     -- Like Rex, list_dir always answers with entries: here, an empty outbox.
     if method == "block.method" and args.method == "program_status" then return { records = s.status[args.block_id] or {} } end
+    if method == "block.method" and args.method == "process" then return { last_exit = s.exited[args.block_id] } end
     if method == "block.method" then return args.method == "list_dir" and { status = "ok", entries = {} } or {} end
     if method == "server.status" then return { host_id = s.host_id } end
     if method == "session.list" then
@@ -414,6 +415,14 @@ check("team.lua host= shows the status a remote agent reports, and nothing for o
   assert(run("team.lua", { host = "ws" }))
   local all = table.concat(printed, "\n")
   assert(has(all, "block='block:far-00000-cccccc' message='<message>'\n  status: working\n"), all)
+  assert(select(2, all:gsub("status:", "")) == 1, all)
+end)
+check("team.lua host= shows a remote agent whose program ended as exited", function()
+  reset()
+  servers.ws.exited["block:far-00000-cccccc"] = { exit_code = 1 }
+  assert(run("team.lua", { host = "ws" }))
+  local all = table.concat(printed, "\n")
+  assert(has(all, "block='block:far-00000-cccccc' message='<message>'\n  status: exited\n"), all)
   assert(select(2, all:gsub("status:", "")) == 1, all)
 end)
 check("team.lua host= names an unlabeled session by its ID", function()

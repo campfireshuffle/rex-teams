@@ -62,7 +62,7 @@ Open agents in labeled tabs or panes, then talk to one:
 - Messages are typed into whatever the receiver shows as they arrive, even a half-written prompt or a dialog. A lost Enter ([#40](https://github.com/campfireshuffle/rex-teams/issues/40)) and drafts ([#41](https://github.com/campfireshuffle/rex-teams/issues/41)) are open.
 - A busy agent gets messages mid-turn. Its CLI decides what to do with them.
 - The postman runs in a session labelled `rex-teams`. Only the trust rule above brings it back after a Rex restart, and on Windows nothing does.
-- A subagent that crashes before reporting wakes nobody.
+- A subagent that crashes before reporting wakes nobody. `team.lua` shows it as `error` or `exited`.
 - Messages are one-way. Every header names the sender's host by its Rex host ID, so a reply across hosts works only if the receiver's `rex hosts` lists the sender's host.
 - A message that can't be delivered for 10 minutes is dropped, and its sender gets one notice quoting its text. A recurring alarm drops only that tick. A late message still goes out if it can.
 - `spawn.lua` starts subagents only on your own host. You can message agents on other hosts and send them files, but not start them there yet ([#37](https://github.com/campfireshuffle/rex-teams/issues/37)).

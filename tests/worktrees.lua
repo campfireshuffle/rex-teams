@@ -212,13 +212,15 @@ check("team does not use stale cwd from the launch label", function()
   processes["block:child"] = { foreground = {} }
   assert(not run("team.lua"):find("worktree:", 1, true))
 end)
-check("team shows the status each agent reports: blocked over working over idle, and nothing without one or from a block that isn't a terminal", function()
+check("team shows the status each agent reports: blocked over working over error over idle, and nothing without one or from a block that isn't a terminal", function()
   local function record(state) return { state = state, updated_at = "2026-11-29T12:00:00Z" } end
   local want = {
     { {}, nil },
     { false, nil },
     { { record("idle") }, "idle" },
-    { { record("done"), record("error"), record("new") }, "idle" },
+    { { record("done"), record("new") }, "idle" },
+    { { record("idle"), record("error"), record("done") }, "error" },
+    { { record("error"), record("working") }, "working" },
     { { record("idle"), record("working") }, "working" },
     { { record("working"), record("blocked") }, "blocked" },
   }
@@ -228,6 +230,13 @@ check("team shows the status each agent reports: blocked over working over idle,
     local got = output:match("block='block:child'[^\n]*\n  status: (%a+)")
     assert(got == case[2], tostring(case[2]) .. " wanted, got " .. tostring(got) .. ":\n" .. output)
     assert(select(2, output:gsub("status:", "")) == (case[2] and 1 or 0), output)
+  end
+end)
+check("team shows an agent whose program ended as exited, whatever it reported last", function()
+  for _, records in ipairs({ {}, { { state = "done" } }, { { state = "error" } } }) do
+    statuses["block:child"] = records
+    processes["block:child"] = { last_exit = { exit_code = 0 } }
+    assert(run("team.lua"):find("block='block:child'[^\n]*\n  status: exited"))
   end
 end)
 command("rm", "-rf", root)
